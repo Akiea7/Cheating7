@@ -12,7 +12,6 @@ let isBoardLocked = false;
 let maxBounces = 2;
 let activeDragTarget = null;
 
-// حدود الرقعة المربعة (قابلة للتعديل باللمس)
 let board = {
     x: 40,
     y: 120,
@@ -20,9 +19,12 @@ let board = {
     height: 300
 };
 
-// نقطة الانطلاق (Striker) ونقطة الهدف (Aim Handle)
-let striker = { x: 190, y: 380, radius: 14 };
-let aimHandle = { x: 190, y: 240, radius: 16 };
+// المضرب (الأخضر)
+let striker = { x: 160, y: 380, radius: 16 };
+// نقطة توجيه رمية المضرب (مقبض صغير للتحكم باتجاه المضرب بدقة)
+let aimDirHandle = { x: 185, y: 270, radius: 12 };
+// القرص الهدف المراد إدخاله (الوردي)
+let targetCoin = { x: 190, y: 250, radius: 13 };
 
 function resizeCanvas() {
     const rect = canvas.parentElement.getBoundingClientRect();
@@ -39,15 +41,17 @@ function resetPositions() {
     board.width = size;
     board.height = size;
 
-    striker.x = board.x + board.width / 2;
+    striker.x = board.x + board.width * 0.42;
     striker.y = board.y + board.height * 0.82;
 
-    aimHandle.x = board.x + board.width / 2;
-    aimHandle.y = board.y + board.height * 0.45;
+    targetCoin.x = board.x + board.width * 0.52;
+    targetCoin.y = board.y + board.height * 0.45;
+
+    aimDirHandle.x = targetCoin.x - 10;
+    aimDirHandle.y = targetCoin.y + 15;
     draw();
 }
 
-// تحميل صورة خلفية للمعايرة
 bgInput.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -78,70 +82,102 @@ lockBoardBtn.addEventListener('click', () => {
 
 resetBtn.addEventListener('click', resetPositions);
 
-// حساب تقاطع الشعاع مع جدران الإطار الأربعة
-function getRayIntersection(ox, oy, dx, dy, bounds) {
+// تقاطع الشعاع مع الجدران
+function getWallIntersection(ox, oy, dx, dy, bounds, r = 0) {
     let tMin = Infinity;
     let normal = { x: 0, y: 0 };
 
-    // الجدار الأيسر
     if (dx < 0) {
-        const t = (bounds.x - ox) / dx;
-        if (t > 0.001 && t < tMin) {
-            tMin = t;
-            normal = { x: 1, y: 0 };
-        }
+        const t = (bounds.x + r - ox) / dx;
+        if (t > 0.001 && t < tMin) { tMin = t; normal = { x: 1, y: 0 }; }
     }
-    // الجدار الأيمن
     if (dx > 0) {
-        const t = (bounds.x + bounds.width - ox) / dx;
-        if (t > 0.001 && t < tMin) {
-            tMin = t;
-            normal = { x: -1, y: 0 };
-        }
+        const t = (bounds.x + bounds.width - r - ox) / dx;
+        if (t > 0.001 && t < tMin) { tMin = t; normal = { x: -1, y: 0 }; }
     }
-    // الجدار العلوي
     if (dy < 0) {
-        const t = (bounds.y - oy) / dy;
-        if (t > 0.001 && t < tMin) {
-            tMin = t;
-            normal = { x: 0, y: 1 };
-        }
+        const t = (bounds.y + r - oy) / dy;
+        if (t > 0.001 && t < tMin) { tMin = t; normal = { x: 0, y: 1 }; }
     }
-    // الجدار السفلي
     if (dy > 0) {
-        const t = (bounds.y + bounds.height - oy) / dy;
-        if (t > 0.001 && t < tMin) {
-            tMin = t;
-            normal = { x: 0, y: -1 };
-        }
+        const t = (bounds.y + bounds.height - r - oy) / dy;
+        if (t > 0.001 && t < tMin) { tMin = t; normal = { x: 0, y: -1 }; }
     }
 
     return {
         x: ox + dx * tMin,
         y: oy + dy * tMin,
+        t: tMin,
         normal
     };
+}
+
+// تقاطع شعاع المضرب مع دائرة القرص الهدف (Ghost Ball)
+function getCircleHit(ox, oy, dx, dy, cx, cy, combinedRadius) {
+    const fx = ox - cx;
+    const fy = oy - cy;
+    const b = 2 * (fx * dx + fy * dy);
+    const c = (fx * fx + fy * fy) - combinedRadius * combinedRadius;
+    const discriminant = b * b - 4 * c;
+
+    if (discriminant < 0) return null;
+
+    const t = (-b - Math.sqrt(discriminant)) / 2;
+    if (t <= 0.001) return null;
+
+    return {
+        x: ox + dx * t,
+        y: oy + dy * t,
+        t: t
+    };
+}
+
+function drawRayPath(startX, startY, dirX, dirY, bounces, color, radiusOffset = 0) {
+    let currX = startX;
+    let currY = startY;
+    let currDx = dirX;
+    let currDy = dirY;
+
+    for (let i = 0; i <= bounces; i++) {
+        const hit = getWallIntersection(currX, currY, currDx, currDy, board, radiusOffset);
+
+        ctx.beginPath();
+        ctx.moveTo(currX, currY);
+        ctx.lineTo(hit.x, hit.y);
+        ctx.strokeStyle = i === 0 ? color : `rgba(0, 229, 255, ${1 - i * 0.22})`;
+        ctx.lineWidth = i === 0 ? 3 : 2;
+        ctx.setLineDash(i === 0 ? [] : [6, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(hit.x, hit.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#00e5ff';
+        ctx.fill();
+
+        const dot = currDx * hit.normal.x + currDy * hit.normal.y;
+        currDx = currDx - 2 * dot * hit.normal.x;
+        currDy = currDy - 2 * dot * hit.normal.y;
+        currX = hit.x;
+        currY = hit.y;
+    }
 }
 
 function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // رسم صورة الخلفية إن وجدت
     if (bgImage) {
         const scale = Math.min(canvas.width / bgImage.width, canvas.height / bgImage.height);
         const w = bgImage.width * scale;
         const h = bgImage.height * scale;
-        const x = (canvas.width - w) / 2;
-        const y = (canvas.height - h) / 2;
-        ctx.drawImage(bgImage, x, y, w, h);
+        ctx.drawImage(bgImage, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
     }
 
-    // رسم حدود الإطار
+    // الإطار
     ctx.strokeStyle = isBoardLocked ? 'rgba(0, 230, 118, 0.6)' : 'rgba(255, 193, 7, 0.9)';
     ctx.lineWidth = 2;
     ctx.strokeRect(board.x, board.y, board.width, board.height);
 
-    // رسم مقابض الزوايا إذا لم يكن الإطار مقفلاً
     if (!isBoardLocked) {
         const corners = [
             { x: board.x, y: board.y },
@@ -155,7 +191,7 @@ function draw() {
         });
     }
 
-    // رسم الجيوب الأربعة كمرجع بصري
+    // الجيوب الأربعة
     const pockets = [
         { x: board.x, y: board.y },
         { x: board.x + board.width, y: board.y },
@@ -169,53 +205,75 @@ function draw() {
         ctx.fill();
     });
 
-    // حساب متجه التصويب
-    let dx = aimHandle.x - striker.x;
-    let dy = aimHandle.y - striker.y;
+    // حساب اتجاه رمية المضرب من الدائرة الخضراء إلى مقبض التوجيه
+    let dx = aimDirHandle.x - striker.x;
+    let dy = aimDirHandle.y - striker.y;
     const len = Math.hypot(dx, dy);
 
     if (len > 1) {
         dx /= len;
         dy /= len;
 
-        // تحديث قراءة الزاوية
         const deg = Math.round(Math.atan2(-dy, dx) * (180 / Math.PI));
         angleDisplay.textContent = `الزاوية: ${deg}°`;
 
-        // رسم مسار الأشعة والارتدادات
-        let currX = striker.x;
-        let currY = striker.y;
-        let currDx = dx;
-        let currDy = dy;
+        // فحص هل المضرب راح يصطدم بالقرص الهدف؟
+        const combinedR = striker.radius + targetCoin.radius;
+        const coinHit = getCircleHit(striker.x, striker.y, dx, dy, targetCoin.x, targetCoin.y, combinedR);
+        const wallHit = getWallIntersection(striker.x, striker.y, dx, dy, board, striker.radius);
 
-        for (let i = 0; i <= maxBounces; i++) {
-            const hit = getRayIntersection(currX, currY, currDx, currDy, board);
-
+        if (coinHit && coinHit.t < wallHit.t) {
+            // 1. رسم خط المضرب لحد لحظة الاصطدام
             ctx.beginPath();
-            ctx.moveTo(currX, currY);
-            ctx.lineTo(hit.x, hit.y);
-            ctx.strokeStyle = i === 0 ? '#00e676' : `rgba(0, 229, 255, ${1 - i * 0.2})`;
-            ctx.lineWidth = i === 0 ? 2.5 : 2;
-            ctx.setLineDash(i === 0 ? [] : [6, 6]);
+            ctx.moveTo(striker.x, striker.y);
+            ctx.lineTo(coinHit.x, coinHit.y);
+            ctx.strokeStyle = '#00e676';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // 2. رسم دائرة شبحية (Ghost Ball) توضح مكان المضرب لحظة الضربة
+            ctx.beginPath();
+            ctx.arc(coinHit.x, coinHit.y, striker.radius, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(0, 230, 118, 0.6)';
+            ctx.setLineDash([4, 4]);
             ctx.stroke();
             ctx.setLineDash([]);
 
-            // نقطة الارتداد
-            ctx.beginPath();
-            ctx.arc(hit.x, hit.y, 4, 0, Math.PI * 2);
-            ctx.fillStyle = '#00e5ff';
-            ctx.fill();
+            // 3. حساب اتجاه انطلاق القرص الهدف (من نقطة التلامس إلى مركز القرص)
+            let coinDx = targetCoin.x - coinHit.x;
+            let coinDy = targetCoin.y - coinHit.y;
+            const cLen = Math.hypot(coinDx, coinDy);
+            coinDx /= cLen;
+            coinDy /= cLen;
 
-            // حساب الانعكاس: R = D - 2(D·N)N
-            const dot = currDx * hit.normal.x + currDy * hit.normal.y;
-            currDx = currDx - 2 * dot * hit.normal.x;
-            currDy = currDy - 2 * dot * hit.normal.y;
-            currX = hit.x;
-            currY = hit.y;
+            // رسم مسار القرص الهدف وارتداداته بالأصفر الساطع
+            drawRayPath(targetCoin.x, targetCoin.y, coinDx, coinDy, maxBounces, '#ffea00', targetCoin.radius);
+
+            // 4. رسم مسار انحراف المضرب بعد الضربة بخط أبيض خفيف
+            const dot = dx * coinDx + dy * coinDy;
+            let defDx = dx - dot * coinDx;
+            let defDy = dy - dot * coinDy;
+            const dLen = Math.hypot(defDx, defDy);
+            if (dLen > 0.05) {
+                defDx /= dLen;
+                defDy /= dLen;
+                const defWall = getWallIntersection(coinHit.x, coinHit.y, defDx, defDy, board, striker.radius);
+                ctx.beginPath();
+                ctx.moveTo(coinHit.x, coinHit.y);
+                ctx.lineTo(defWall.x, defWall.y);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([4, 4]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+        } else {
+            // إذا ماكو اصطدام بالقرص، يرسم ارتداد المضرب العادي
+            drawRayPath(striker.x, striker.y, dx, dy, maxBounces, '#00e676', striker.radius);
         }
     }
 
-    // رسم نقطة الانطلاق (Striker)
+    // رسم المضرب (الأخضر)
     ctx.beginPath();
     ctx.arc(striker.x, striker.y, striker.radius, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(0, 230, 118, 0.3)';
@@ -224,32 +282,39 @@ function draw() {
     ctx.strokeStyle = '#00e676';
     ctx.stroke();
 
-    // رسم مقبض توجيه الهدف (Aim Handle)
+    // رسم مقبض التوجيه الصغير (الأبيض) على خط التصويب
     ctx.beginPath();
-    ctx.arc(aimHandle.x, aimHandle.y, aimHandle.radius, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 64, 129, 0.25)';
+    ctx.arc(aimDirHandle.x, aimDirHandle.y, aimDirHandle.radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
     ctx.fill();
     ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    // رسم القرص الهدف (الوردي)
+    ctx.beginPath();
+    ctx.arc(targetCoin.x, targetCoin.y, targetCoin.radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 64, 129, 0.35)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
     ctx.strokeStyle = '#ff4081';
     ctx.stroke();
 }
 
-// التعامل مع أحداث اللمس والماوس
 function getPointerPos(e) {
     const rect = canvas.getBoundingClientRect();
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    return {
-        x: clientX - rect.left,
-        y: clientY - rect.top
-    };
+    return { x: clientX - rect.left, y: clientY - rect.top };
 }
 
 function handleStart(e) {
     const pos = getPointerPos(e);
 
-    if (Math.hypot(pos.x - aimHandle.x, pos.y - aimHandle.y) <= 30) {
-        activeDragTarget = 'aim';
+    if (Math.hypot(pos.x - aimDirHandle.x, pos.y - aimDirHandle.y) <= 26) {
+        activeDragTarget = 'aimDir';
+    } else if (Math.hypot(pos.x - targetCoin.x, pos.y - targetCoin.y) <= 28) {
+        activeDragTarget = 'targetCoin';
     } else if (Math.hypot(pos.x - striker.x, pos.y - striker.y) <= 30) {
         activeDragTarget = 'striker';
     } else if (!isBoardLocked) {
@@ -266,12 +331,20 @@ function handleMove(e) {
     e.preventDefault();
     const pos = getPointerPos(e);
 
-    if (activeDragTarget === 'aim') {
-        aimHandle.x = pos.x;
-        aimHandle.y = pos.y;
+    if (activeDragTarget === 'aimDir') {
+        aimDirHandle.x = pos.x;
+        aimDirHandle.y = pos.y;
+    } else if (activeDragTarget === 'targetCoin') {
+        targetCoin.x = Math.max(board.x + 15, Math.min(board.x + board.width - 15, pos.x));
+        targetCoin.y = Math.max(board.y + 15, Math.min(board.y + board.height - 15, pos.y));
     } else if (activeDragTarget === 'striker') {
+        const dx = pos.x - striker.x;
+        const dy = pos.y - striker.y;
         striker.x = Math.max(board.x + 15, Math.min(board.x + board.width - 15, pos.x));
         striker.y = Math.max(board.y + 15, Math.min(board.y + board.height - 15, pos.y));
+        // تحريك مقبض التوجيه مع المضرب للحفاظ على الزاوية أو تسهيل الضبط
+        aimDirHandle.x += dx;
+        aimDirHandle.y += dy;
     } else if (activeDragTarget === 'topLeft') {
         const right = board.x + board.width;
         const bottom = board.y + board.height;
