@@ -2,295 +2,848 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-<title>🎯 Carrom Overlay — مساعد التصويب الشفاف</title>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
+<title>🎯 Carrom Pro Aim v2</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
-  *{font-family:'Cairo',sans-serif;user-select:none;-webkit-user-select:none}
+  *{font-family:'Cairo',sans-serif;touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;box-sizing:border-box}
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:transparent}
+  #app{position:fixed;inset:0;pointer-events:none}
   
-  /* الخلفية شفافة تماماً — ترى اللعبة من تحتها */
-  #app{position:fixed;inset:0;background:transparent;pointer-events:none}
-  
-  /* لوحة التحكم — شفافة جزئياً */
   .panel{
-    background:rgba(10,15,30,0.55);
-    backdrop-filter:blur(8px);
-    -webkit-backdrop-filter:blur(8px);
-    border:1px solid rgba(255,255,255,0.15);
-    pointer-events:auto;
-    border-radius:14px;
+    background:rgba(15,23,42,0.82);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,0.12);
+    pointer-events:auto;border-radius:18px;
+    box-shadow:0 12px 40px rgba(0,0,0,0.5),inset 0 1px 0 rgba(255,255,255,0.08);
   }
   
   .btn{
-    padding:6px 10px;border-radius:10px;font-weight:700;font-size:12px;
-    background:rgba(255,255,255,0.1);color:#fff;border:1px solid rgba(255,255,255,0.2);
-    transition:all .15s;cursor:pointer;
+    padding:10px 8px;border-radius:12px;font-weight:700;font-size:11px;
+    background:rgba(255,255,255,0.06);color:#e2e8f0;border:1px solid rgba(255,255,255,0.1);
+    transition:all .2s cubic-bezier(.4,0,.2,1);cursor:pointer;
+    display:flex;flex-direction:column;align-items:center;gap:2px;
   }
-  .btn:hover{background:rgba(255,255,255,0.2)}
-  .btn.on{background:#f59e0b;color:#000;border-color:#f59e0b;box-shadow:0 0 12px rgba(245,158,11,.5)}
-  
-  /* نقطة الارتكاز (Pivot) — تسحبها فوق السداد */
-  .pivot{
-    position:absolute;width:28px;height:28px;border-radius:50%;
-    background:radial-gradient(circle,#ff3b3b 0%,#8b0000 70%);
-    border:2px solid #fff;box-shadow:0 0 12px rgba(255,59,59,.8);
-    cursor:grab;z-index:50;transform:translate(-50%,-50%);
-    pointer-events:auto;
+  .btn:hover{background:rgba(255,255,255,0.12);transform:translateY(-1px)}
+  .btn.on{
+    background:linear-gradient(135deg,#f59e0b,#d97706);
+    color:#000;border-color:#fbbf24;
+    box-shadow:0 4px 16px rgba(245,158,11,.5);
   }
-  .pivot::after{content:'';position:absolute;inset:-6px;border:2px dashed rgba(255,255,255,.6);border-radius:50%;animation:spin 8s linear infinite}
-  @keyframes spin{to{transform:rotate(360deg)}}
+  .btn .icon{font-size:18px}
   
-  /* خط التصويب */
-  .aim-line{
-    position:absolute;height:3px;background:linear-gradient(90deg,#ff3b3b,#ffeb3b);
-    transform-origin:0 50%;pointer-events:none;box-shadow:0 0 8px #ff3b3b;
-    border-radius:2px;
-  }
+  .handle{cursor:grab;pointer-events:auto}
+  .handle:active{cursor:grabbing}
   
-  /* خط الهدف (Ghost) */
-  .ghost-line{
-    position:absolute;height:2px;background:linear-gradient(90deg,transparent,#22c55e);
-    transform-origin:0 50%;pointer-events:none;opacity:.7;
-  }
+  .slider{-webkit-appearance:none;appearance:none;height:5px;border-radius:3px;background:rgba(255,255,255,0.12);outline:none}
+  .slider::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#f59e0b;cursor:pointer;box-shadow:0 0 8px rgba(245,158,11,.6)}
   
-  /* المسطرة الدوارة */
-  .ruler{
-    position:absolute;left:0;top:0;height:2px;width:100%;
-    background:repeating-linear-gradient(90deg,#fff 0,#fff 2px,transparent 2px,transparent 10px);
-    transform-origin:0 50%;pointer-events:none;opacity:.6;
+  .color-dot{width:22px;height:22px;border-radius:50%;cursor:pointer;border:2px solid rgba(255,255,255,0.2);transition:all .2s}
+  .color-dot.on{border-color:#fff;transform:scale(1.2);box-shadow:0 0 12px currentColor}
+  
+  svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+  .ctrl{pointer-events:auto;cursor:grab;transition:transform .1s}
+  .ctrl:active{cursor:grabbing;transform:scale(1.15)}
+  
+  .badge{
+    display:inline-block;padding:2px 8px;border-radius:6px;font-size:10px;font-weight:700;
+    background:rgba(251,191,36,0.15);color:#fbbf24;border:1px solid rgba(251,191,36,0.3);
   }
   
-  /* علامة الزاوية */
-  .angle-tag{
-    position:absolute;background:rgba(0,0,0,.7);color:#fbbf24;
-    padding:2px 8px;border-radius:6px;font-size:12px;font-weight:700;
-    pointer-events:none;transform:translate(-50%,-150%);white-space:nowrap;
-    border:1px solid rgba(251,191,36,.4);
-  }
+  .tab{padding:6px 10px;border-radius:8px;font-size:10px;font-weight:700;background:rgba(255,255,255,0.05);color:#94a3b8;cursor:pointer;transition:all .15s}
+  .tab.on{background:rgba(245,158,11,0.2);color:#fbbf24}
   
-  /* زر السحب (Drag handle) */
-  .drag-handle{
-    cursor:grab;pointer-events:auto;
-    background:linear-gradient(135deg,#065f46,#047857);
-    border:1px solid rgba(255,255,255,.2);
-  }
-  .drag-handle:active{cursor:grabbing}
-  
-  /* Crosshair */
-  .crosshair{position:absolute;pointer-events:none}
-  .crosshair.h{width:100%;height:1px;background:rgba(255,255,255,.3);left:0}
-  .crosshair.v{height:100%;width:1px;background:rgba(255,255,255,.3);top:0}
-  
-  /* زر الإغلاق/التصغير */
-  .win-btn{
-    width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;
-    background:rgba(255,255,255,.15);color:#fff;cursor:pointer;font-size:14px;
-    pointer-events:auto;transition:all .15s;
-  }
-  .win-btn:hover{background:rgba(255,255,255,.3)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+  .pulse{animation:pulse 2s infinite}
 </style>
 </head>
 <body>
 
 <div id="app">
+  <svg id="svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+    <defs>
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="4" result="blur"/>
+        <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+      <filter id="glowStrong" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="6" result="blur"/>
+        <feMerge><feMergeNode in="blur"/><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+      <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+        <path d="M 50 0 L 0 0 0 50" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+      </pattern>
+    </defs>
+    
+    <!-- شبكة خلفية -->
+    <rect id="gridRect" width="1000" height="1000" fill="url(#grid)" style="display:none"/>
+    
+    <!-- حدود اللوحة -->
+    <g id="boardGroup" style="display:none">
+      <rect id="boardRect" x="0" y="0" width="0" height="0" fill="rgba(34,197,94,0.05)" stroke="#22c55e" stroke-width="2" stroke-dasharray="8,4"/>
+      <!-- مقابض الأركان -->
+      <circle class="ctrl corner" data-corner="0" cx="0" cy="0" r="14" fill="#22c55e" stroke="#fff" stroke-width="2"/>
+      <circle class="ctrl corner" data-corner="1" cx="0" cy="0" r="14" fill="#22c55e" stroke="#fff" stroke-width="2"/>
+      <circle class="ctrl corner" data-corner="2" cx="0" cy="0" r="14" fill="#22c55e" stroke="#fff" stroke-width="2"/>
+      <circle class="ctrl corner" data-corner="3" cx="0" cy="0" r="14" fill="#22c55e" stroke="#fff" stroke-width="2"/>
+      <!-- الجيوب -->
+      <circle id="p0" cx="0" cy="0" r="25" fill="#1e293b" stroke="#475569" stroke-width="2"/>
+      <circle id="p1" cx="0" cy="0" r="25" fill="#1e293b" stroke="#475569" stroke-width="2"/>
+      <circle id="p2" cx="0" cy="0" r="25" fill="#1e293b" stroke="#475569" stroke-width="2"/>
+      <circle id="p3" cx="0" cy="0" r="25" fill="#1e293b" stroke="#475569" stroke-width="2"/>
+    </g>
+    
+    <!-- خطوط التصويب -->
+    <g id="aimGroup">
+      <!-- خط السداد إلى الكرة الشبح -->
+      <line id="strikerLine" x1="0" y1="0" x2="0" y2="0" stroke="#ef4444" stroke-width="4" stroke-linecap="round" filter="url(#glow)"/>
+      <!-- خط الكرة الشبح إلى الهدف -->
+      <line id="ghostToTarget" x1="0" y1="0" x2="0" y2="0" stroke="#fbbf24" stroke-width="2" stroke-dasharray="6,4" opacity="0.8"/>
+      <!-- مسار القطعة بعد الضربة (مع ارتدادات) -->
+      <path id="coinPath" d="" fill="none" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+      <!-- خط bank shot (من الحائط) -->
+      <line id="bankLine" x1="0" y1="0" x2="0" y2="0" stroke="#a855f7" stroke-width="2" stroke-dasharray="4,4" opacity="0.6" style="display:none"/>
+      <!-- نقاط الارتداد -->
+      <g id="bouncePoints"></g>
+      <!-- الكرة الشبح -->
+      <circle id="ghostDot" cx="0" cy="0" r="18" fill="none" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,3" opacity="0.7"/>
+      <!-- نقطة التصويب على الحائط -->
+      <circle id="wallTarget" cx="0" cy="0" r="10" fill="#a855f7" stroke="#fff" stroke-width="2" style="display:none"/>
+    </g>
+    
+    <!-- نقاط التحكم -->
+    <g id="controls">
+      <circle id="strikerDot" cx="500" cy="700" r="22" fill="#ef4444" stroke="#fff" stroke-width="3" class="ctrl" filter="url(#glow)"/>
+      <circle id="targetDot" cx="500" cy="400" r="18" fill="#fbbf24" stroke="#fff" stroke-width="2" class="ctrl"/>
+      <circle id="pocketSelect" cx="0" cy="0" r="28" fill="none" stroke="#22c55e" stroke-width="3" stroke-dasharray="6,4" class="ctrl" style="display:none"/>
+    </g>
+    
+    <!-- نصوص المعلومات -->
+    <g id="labels">
+      <text id="angleLabel" x="0" y="0" fill="#fbbf24" font-size="22" font-weight="bold" text-anchor="middle" filter="url(#glow)"></text>
+      <text id="distLabel" x="0" y="0" fill="#22c55e" font-size="18" font-weight="bold" text-anchor="middle"></text>
+      <text id="bounceLabel" x="0" y="0" fill="#a855f7" font-size="16" font-weight="bold" text-anchor="middle"></text>
+    </g>
+  </svg>
   
-  <!-- ===== لوحة التحكم (تسحبها) ===== -->
-  <div id="panel" class="panel absolute top-4 left-4 w-72" style="pointer-events:auto">
-    <div class="drag-handle flex items-center justify-between p-3 rounded-t-xl">
-      <div class="text-white font-black text-sm">🎯 مساعد التصويب</div>
+  <!-- لوحة التحكم -->
+  <div id="panel" class="panel absolute top-4 left-4 w-80">
+    <div class="handle flex items-center justify-between p-3 border-b border-white/10">
+      <div class="text-white font-black text-sm flex items-center gap-2">
+        <span class="text-xl">🎯</span>
+        <span>Carrom Pro v2</span>
+        <span class="badge">PRO</span>
+      </div>
       <div class="flex gap-1">
-        <button id="minBtn" class="win-btn" title="تصغير">−</button>
-        <button id="ghostBtn" class="win-btn" title="إخفاء الكل">👻</button>
+        <button id="gridBtn" class="w-7 h-7 rounded-full bg-white/10 text-white hover:bg-white/20 text-xs">⊞</button>
+        <button id="minBtn" class="w-7 h-7 rounded-full bg-white/10 text-white hover:bg-white/20 text-xs">−</button>
       </div>
     </div>
     
-    <div id="panelBody" class="p-3 space-y-3">
-      <!-- أدوات -->
-      <div class="grid grid-cols-4 gap-1">
-        <button class="btn on" data-tool="aim" title="خط التصويب">🎯</button>
-        <button class="btn" data-tool="ruler" title="مسطرة">📏</button>
-        <button class="btn" data-tool="cross" title="تقاطع">✚</button>
-        <button class="btn" data-tool="angle" title="زاوية">📐</button>
+    <div id="panelBody" class="p-4 space-y-3">
+      
+      <!-- الأدوات الرئيسية -->
+      <div class="grid grid-cols-4 gap-1.5">
+        <button class="btn on" data-tool="aim"><span class="icon">🎯</span><span>تصويب</span></button>
+        <button class="btn" data-tool="bank"><span class="icon">↩️</span><span>حائط</span></button>
+        <button class="btn" data-tool="board"><span class="icon">⬜</span><span>لوحة</span></button>
+        <button class="btn" data-tool="pocket"><span class="icon">⭕</span><span>جيب</span></button>
       </div>
       
-      <!-- الشفافية -->
-      <div class="flex items-center gap-2 text-white text-xs">
-        <span>شفافية:</span>
-        <input id="opacity" type="range" min="0" max="100" value="100" class="flex-1 accent-amber-500">
-        <span id="opVal" class="w-8 text-amber-300 font-bold">100%</span>
+      <!-- تبويبات متقدمة -->
+      <div class="flex gap-1 bg-black/30 rounded-lg p-1">
+        <button class="tab on" data-tab="basic">أساسي</button>
+        <button class="tab" data-tab="advanced">متقدم</button>
+        <button class="tab" data-tab="physics">فيزياء</button>
       </div>
       
-      <!-- لون الخط -->
-      <div class="flex items-center gap-2 text-white text-xs">
-        <span>اللون:</span>
-        <div class="flex gap-1 flex-1">
-          <button class="color-btn w-6 h-6 rounded-full border-2 border-white" style="background:#ff3b3b" data-c="#ff3b3b"></button>
-          <button class="color-btn w-6 h-6 rounded-full" style="background:#22c55e" data-c="#22c55e"></button>
-          <button class="color-btn w-6 h-6 rounded-full" style="background:#fbbf24" data-c="#fbbf24"></button>
-          <button class="color-btn w-6 h-6 rounded-full" style="background:#3b82f6" data-c="#3b82f6"></button>
-          <button class="color-btn w-6 h-6 rounded-full" style="background:#fff" data-c="#fff"></button>
+      <!-- تبويب أساسي -->
+      <div id="tab-basic" class="tab-content space-y-3">
+        <div class="flex items-center gap-2 text-white text-xs">
+          <span class="w-14">شفافية:</span>
+          <input id="opacity" type="range" min="20" max="100" value="95" class="slider flex-1">
+          <span id="opVal" class="w-10 text-amber-400 font-bold text-left">95%</span>
+        </div>
+        <div class="flex items-center gap-2 text-white text-xs">
+          <span class="w-14">اللون:</span>
+          <div class="flex gap-1.5 flex-1 justify-center">
+            <div class="color-dot on" style="background:#ef4444" data-c="#ef4444"></div>
+            <div class="color-dot" style="background:#22c55e" data-c="#22c55e"></div>
+            <div class="color-dot" style="background:#fbbf24" data-c="#fbbf24"></div>
+            <div class="color-dot" style="background:#3b82f6" data-c="#3b82f6"></div>
+            <div class="color-dot" style="background:#a855f7" data-c="#a855f7"></div>
+            <div class="color-dot" style="background:#ffffff" data-c="#ffffff"></div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 text-white text-xs">
+          <span class="w-14">السمك:</span>
+          <input id="thickness" type="range" min="1" max="10" value="4" class="slider flex-1">
+          <span id="thVal" class="w-6 text-amber-400 font-bold text-left">4</span>
         </div>
       </div>
       
-      <!-- سمك الخط -->
-      <div class="flex items-center gap-2 text-white text-xs">
-        <span>السمك:</span>
-        <input id="thickness" type="range" min="1" max="10" value="3" class="flex-1 accent-amber-500">
+      <!-- تبويب متقدم -->
+      <div id="tab-advanced" class="tab-content space-y-3" style="display:none">
+        <label class="flex items-center gap-2 text-white text-xs cursor-pointer">
+          <input type="checkbox" id="showGhost" checked class="accent-amber-500">
+          <span>إظهار الكرة الشبح (Ghost Ball)</span>
+        </label>
+        <label class="flex items-center gap-2 text-white text-xs cursor-pointer">
+          <input type="checkbox" id="showBounce" checked class="accent-amber-500">
+          <span>حساب الارتدادات التلقائي</span>
+        </label>
+        <label class="flex items-center gap-2 text-white text-xs cursor-pointer">
+          <input type="checkbox" id="snapPockets" class="accent-amber-500">
+          <span>مغناطيس الجيوب (Snap)</span>
+        </label>
+        <div class="flex items-center gap-2 text-white text-xs">
+          <span class="w-14">عدد الارتدادات:</span>
+          <input id="maxBounce" type="range" min="1" max="6" value="3" class="slider flex-1">
+          <span id="mbVal" class="w-6 text-amber-400 font-bold text-left">3</span>
+        </div>
+        <div class="flex items-center gap-2 text-white text-xs">
+          <span class="w-14">نصف قطر القطعة:</span>
+          <input id="coinRadius" type="range" min="10" max="40" value="20" class="slider flex-1">
+          <span id="crVal" class="w-8 text-amber-400 font-bold text-left">20</span>
+        </div>
+      </div>
+      
+      <!-- تبويب فيزياء -->
+      <div id="tab-physics" class="tab-content space-y-3" style="display:none">
+        <div class="flex items-center gap-2 text-white text-xs">
+          <span class="w-14">الاحتكاك:</span>
+          <input id="friction" type="range" min="0" max="100" value="50" class="slider flex-1">
+          <span id="frVal" class="w-10 text-amber-400 font-bold text-left">50%</span>
+        </div>
+        <div class="flex items-center gap-2 text-white text-xs">
+          <span class="w-14">المرونة:</span>
+          <input id="elasticity" type="range" min="50" max="100" value="95" class="slider flex-1">
+          <span id="elVal" class="w-10 text-amber-400 font-bold text-left">95%</span>
+        </div>
+        <label class="flex items-center gap-2 text-white text-xs cursor-pointer">
+          <input type="checkbox" id="showAngles" checked class="accent-amber-500">
+          <span>إظهار زوايا الدخول/الخروج</span>
+        </label>
+        <button id="simulateBtn" class="btn w-full flex-row gap-2 justify-center">
+          <span class="icon">▶️</span><span>محاكاة الضربة</span>
+        </button>
       </div>
       
       <!-- معلومات -->
-      <div id="info" class="bg-black/40 rounded-lg p-2 text-xs text-emerald-300 space-y-1">
-        <div>📍 <b>نقطة الارتكاز:</b> <span id="pivotPos">—</span></div>
-        <div>📐 <b>الزاوية:</b> <span id="angleVal">—</span></div>
-        <div>📏 <b>المسافة:</b> <span id="distVal">—</span> بكسل</div>
+      <div class="bg-black/40 rounded-xl p-3 text-xs space-y-1.5 border border-white/5">
+        <div class="flex justify-between items-center">
+          <span class="text-emerald-300">📍 السداد:</span>
+          <span id="strikerPos" class="font-bold text-white font-mono text-[11px]">—</span>
+        </div>
+        <div class="flex justify-between items-center">
+          <span class="text-amber-300">🎯 الهدف:</span>
+          <span id="targetPos" class="font-bold text-white font-mono text-[11px]">—</span>
+        </div>
+        <div class="flex justify-between items-center">
+          <span class="text-yellow-300">👻 الشبح:</span>
+          <span id="ghostPos" class="font-bold text-white font-mono text-[11px]">—</span>
+        </div>
+        <div class="h-px bg-white/10 my-1"></div>
+        <div class="flex justify-between items-center">
+          <span class="text-amber-300">📐 زاوية التصويب:</span>
+          <span id="aimAngle" class="font-bold text-amber-400 font-mono text-[12px]">—</span>
+        </div>
+        <div class="flex justify-between items-center">
+          <span class="text-emerald-300">📏 المسافة:</span>
+          <span id="aimDist" class="font-bold text-emerald-400 font-mono text-[12px]">—</span>
+        </div>
+        <div class="flex justify-between items-center">
+          <span class="text-purple-300">↩️ الارتدادات:</span>
+          <span id="bounceInfo" class="font-bold text-purple-400 font-mono text-[12px]">0</span>
+        </div>
+        <div class="flex justify-between items-center" id="bankInfoRow" style="display:none">
+          <span class="text-purple-300">🧱 نقطة الحائط:</span>
+          <span id="bankPoint" class="font-bold text-purple-400 font-mono text-[12px]">—</span>
+        </div>
       </div>
       
       <!-- تعليمات -->
-      <div class="text-[10px] text-white/60 bg-black/30 rounded p-2">
-        💡 <b>اسحب الدائرة الحمراء</b> فوق السداد، ثم <b>اسحب رأس الخط</b> نحو الهدف. الزاوية والمسافة تظهران تلقائياً!
+      <div id="instructions" class="text-[10px] text-white/80 bg-blue-900/30 rounded-lg p-2.5 border border-blue-500/20 leading-relaxed">
+        💡 <b>الخطوة 1:</b> اضغط ⬜ لوحة وحدد أركان اللعبة الأربعة<br>
+        💡 <b>الخطوة 2:</b> اسحب 🔴 فوق السداد و 🟡 فوق القطعة<br>
+        💡 <b>الخطوة 3:</b> اضغط ⭕ واختر الجيب الهدف
+      </div>
+      
+      <!-- أزرار -->
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="resetBtn" class="btn flex-row gap-1 text-[10px]">🔄 إعادة</button>
+        <button id="hideBtn" class="btn flex-row gap-1 text-[10px]">👻 إخفاء</button>
+        <button id="saveBtn" class="btn flex-row gap-1 text-[10px]">💾 حفظ</button>
       </div>
     </div>
   </div>
-  
-  <!-- ===== نقطة الارتكاز (Pivot) ===== -->
-  <div id="pivot" class="pivot" style="left:50%;top:50%"></div>
-  
-  <!-- ===== خط التصويب ===== -->
-  <div id="aimLine" class="aim-line" style="left:50%;top:50%;width:200px"></div>
-  <div id="ghostLine" class="ghost-line" style="left:50%;top:50%;width:200px;display:none"></div>
-  
-  <!-- ===== المسطرة ===== -->
-  <div id="ruler" class="ruler" style="display:none"></div>
-  
-  <!-- ===== Crosshair ===== -->
-  <div id="crossH" class="crosshair h" style="display:none"></div>
-  <div id="crossV" class="crosshair v" style="display:none"></div>
-  
-  <!-- ===== علامة الزاوية ===== -->
-  <div id="angleTag" class="angle-tag" style="display:none">0°</div>
-  
-  <!-- ===== رأس الخط (قابل للسحب) ===== -->
-  <div id="lineEnd" class="pivot" style="width:20px;height:20px;background:radial-gradient(circle,#fbbf24,#b45309);left:calc(50% + 200px);top:50%;z-index:51"></div>
   
 </div>
 
 <script>
 const $=id=>document.getElementById(id);
-let tool='aim', color='#ff3b3b', thickness=3, lineLen=200, angle=0, hidden=false;
+const SVG_NS='http://www.w3.org/2000/svg';
 
-// ===== سحب لوحة التحكم =====
-let dragP=null;
-$('panel').querySelector('.drag-handle').addEventListener('pointerdown',e=>{
-  dragP={el:$('panel'),ox:e.clientX-$('panel').offsetLeft,oy:e.clientY-$('panel').offsetTop};
+// ============ الحالة ============
+const state={
+  tool:'aim',
+  color:'#ef4444',
+  thickness:4,
+  opacity:0.95,
+  hidden:false,
+  showGrid:false,
+  showGhost:true,
+  showBounce:true,
+  snapPockets:false,
+  maxBounces:3,
+  coinRadius:20,
+  friction:0.5,
+  elasticity:0.95,
+  showAngles:true,
+  board:null, // {corners:[{x,y}x4], rect:{x,y,w,h}}
+  pockets:[], // 4 نقاط
+  selectedPocket:null,
+  striker:{x:500,y:700},
+  target:{x:500,y:400},
+  dragging:null,
+  dragOffset:{x:0,y:0},
+  simulating:false
+};
+
+const instructions={
+  aim:'🎯 <b>وضع التصويب:</b> اسحب 🔴 للسداد و 🟡 للقطعة. اضغط ⭕ لاختيار جيب. الخط الأخضر = مسار القطعة مع الارتدادات.',
+  bank:'↩️ <b>ضربة الحائط (Bank Shot):</b> اسحب 🟡 إلى الحائط - سيحسب نقطة الانعكاس المثالية لإيصال القطعة للجيب.',
+  board:'⬜ <b>معايرة اللوحة:</b> اسحب النقاط الخضراء الأربع لتحديد أركان لوحة الكيرم. هذا يثبت الإطار.',
+  pocket:'⭕ <b>اختيار الجيب:</b> اضغط على أحد الجيوب الأربعة لتحديده كهدف. سيحسب المسار المثالي تلقائياً.'
+};
+
+// ============ التحويل ============
+function screenToSVG(x,y){
+  const svg=$('svg').getBoundingClientRect();
+  return{x:((x-svg.left)/svg.width)*1000,y:((y-svg.top)/svg.height)*1000};
+}
+
+// ============ الرياضيات ============
+const Vec={
+  add:(a,b)=>({x:a.x+b.x,y:a.y+b.y}),
+  sub:(a,b)=>({x:a.x-b.x,y:a.y-b.y}),
+  mul:(a,s)=>({x:a.x*s,y:a.y*s}),
+  dot:(a,b)=>a.x*b.x+a.y*b.y,
+  len:(a)=>Math.hypot(a.x,a.y),
+  norm:(a)=>{const l=Math.hypot(a.x,a.y);return l>0?{x:a.x/l,y:a.y/l}:{x:0,y:0}},
+  dist:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),
+  reflect:(d,n)=>{const dot=d.x*n.x+d.y*n.y;return{x:d.x-2*dot*n.x,y:d.y-2*dot*n.y}},
+  rotate:(a,rad)=>({x:a.x*Math.cos(rad)-a.y*Math.sin(rad),y:a.x*Math.sin(rad)+a.y*Math.cos(rad)})
+};
+
+// حساب Ghost Ball - النقطة المثالية للسداد
+function calcGhostBall(target,pocket,radius){
+  const dir=Vec.norm(Vec.sub(pocket,target));
+  return Vec.sub(target,Vec.mul(dir,radius*2));
+}
+
+// حساب تقاطع شعاع مع قطعة
+function rayCircleIntersect(origin,dir,center,radius){
+  const oc=Vec.sub(origin,center);
+  const b=Vec.dot(oc,dir);
+  const c=Vec.dot(oc,oc)-radius*radius;
+  const disc=b*b-c;
+  if(disc<0)return null;
+  const t=-b-Math.sqrt(disc);
+  return t>0.1?t:null;
+}
+
+// حساب تقاطع شعاع مع حائط المستطيل
+function rayRectIntersect(origin,dir,rect){
+  let tMin=Infinity,wall=null;
+  const walls=[
+    {axis:'y',val:rect.y,normal:{x:0,y:-1}},
+    {axis:'y',val:rect.y+rect.h,normal:{x:0,y:1}},
+    {axis:'x',val:rect.x,normal:{x:-1,y:0}},
+    {axis:'x',val:rect.x+rect.w,normal:{x:1,y:0}}
+  ];
+  for(const w of walls){
+    const d=w.axis==='x'?dir.x:dir.y;
+    const p=w.axis==='x'?origin.x:origin.y;
+    if((w.val-p)*d>0){
+      const t=(w.val-p)/d;
+      if(t>0.1&&t<tMin){tMin=t;wall=w}
+    }
+  }
+  return wall?{t:tMin,wall,hit:{x:origin.x+dir.x*tMin,y:origin.y+dir.y*tMin}}:null;
+}
+
+// حساب مسار القطعة مع الارتدادات
+function calcCoinPath(start,dir,radius,rect,maxBounces,excludeIds=[]){
+  const path=[{...start}];
+  const bouncePts=[];
+  let pos={...start},d={...Vec.norm(dir)};
+  let remaining=1000; // مسافة متبقية (محاكاة الاحتكاك)
+  
+  for(let i=0;i<maxBounces;i++){
+    // تقاطع مع الحيطان
+    const wallHit=rayRectIntersect(pos,d,rect);
+    if(!wallHit)break;
+    
+    // هل الجيب أقرب؟
+    let pocketHit=null;
+    if(state.pockets.length===4){
+      for(const p of state.pockets){
+        const t=Vec.dist(pos,p);
+        const toP=Vec.norm(Vec.sub(p,pos));
+        if(Vec.dot(d,toP)>0.95&&t<wallHit.t){
+          pocketHit={t,hit:p,pocket:p};
+          break;
+        }
+      }
+    }
+    
+    if(pocketHit){
+      path.push(pocketHit.hit);
+      break;
+    }
+    
+    path.push(wallHit.hit);
+    bouncePts.push(wallHit.hit);
+    
+    // ارتداد
+    d=Vec.reflect(d,wallHit.wall.normal);
+    d=Vec.mul(d,state.elasticity); // فقدان طاقة
+    pos=wallHit.hit;
+  }
+  
+  return{path,bouncePts};
+}
+
+// حساب ضربة الحائط (Bank Shot)
+function calcBankShot(striker,target,pocket,rect){
+  // انعكاس الهدف عبر الحائط الأقرب
+  const walls=[
+    {axis:'y',val:rect.y},{axis:'y',val:rect.y+rect.h},
+    {axis:'x',val:rect.x},{axis:'x',val:rect.x+rect.w}
+  ];
+  
+  let best=null,bestDist=Infinity;
+  for(const w of walls){
+    // انعكاس الهدف
+    const mirror={...target};
+    if(w.axis==='x')mirror.x=2*w.val-target.x;
+    else mirror.y=2*w.val-target.y;
+    
+    // خط من السداد إلى الهدف المنعكس
+    const dir=Vec.norm(Vec.sub(mirror,striker));
+    const hit=rayRectIntersect(striker,dir,rect);
+    if(!hit)continue;
+    
+    // التحقق من أن الانعكاس يوصل للجيب
+    const afterBounce=Vec.reflect(dir,hit.wall.normal);
+    const toPocket=Vec.norm(Vec.sub(pocket,hit.hit));
+    const accuracy=1-Math.abs(Vec.dot(afterBounce,toPocket)-1);
+    
+    const totalDist=Vec.dist(striker,hit.hit)+Vec.dist(hit.hit,pocket);
+    if(accuracy>0.95&&totalDist<bestDist){
+      bestDist=totalDist;
+      best={wallPoint:hit.hit,mirror,wall:w,accuracy};
+    }
+  }
+  return best;
+}
+
+// ============ الرسم ============
+function update(){
+  // إخفاء/إظهار
+  $('app').style.opacity=state.hidden?0.3:state.opacity;
+  $('aimGroup').style.opacity=state.hidden?0:1;
+  $('controls').style.opacity=state.hidden?0:1;
+  $('labels').style.opacity=state.hidden?0:1;
+  
+  if(state.hidden)return;
+  
+  // تحديث اللوحة
+  if(state.board){
+    $('boardGroup').style.display='block';
+    const c=state.board.corners;
+    const minX=Math.min(...c.map(p=>p.x)),maxX=Math.max(...c.map(p=>p.x));
+    const minY=Math.min(...c.map(p=>p.y)),maxY=Math.max(...c.map(p=>p.y));
+    $('boardRect').setAttribute('x',minX);
+    $('boardRect').setAttribute('y',minY);
+    $('boardRect').setAttribute('width',maxX-minX);
+    $('boardRect').setAttribute('height',maxY-minY);
+    state.board.rect={x:minX,y:minY,w:maxX-minX,h:maxY-minY};
+    
+    // تحديث مقابض الأركان
+    for(let i=0;i<4;i++){
+      const el=document.querySelector(`.corner[data-corner="${i}"]`);
+      el.setAttribute('cx',c[i].x);
+      el.setAttribute('cy',c[i].y);
+    }
+    
+    // تحديث الجيوب
+    const pockets=[
+      {x:minX+30,y:minY+30},{x:maxX-30,y:minY+30},
+      {x:minX+30,y:maxY-30},{x:maxX-30,y:maxY-30}
+    ];
+    state.pockets=pockets;
+    for(let i=0;i<4;i++){
+      $(`p${i}`).setAttribute('cx',pockets[i].x);
+      $(`p${i}`).setAttribute('cy',pockets[i].y);
+    }
+  }else{
+    $('boardGroup').style.display='none';
+  }
+  
+  // حساب Ghost Ball
+  let ghost=null;
+  if(state.selectedPocket){
+    ghost=calcGhostBall(state.target,state.selectedPocket,state.coinRadius);
+  }
+  
+  // تحديث الكرة الشبح
+  if(ghost&&state.showGhost){
+    $('ghostDot').setAttribute('cx',ghost.x);
+    $('ghostDot').setAttribute('cy',ghost.y);
+    $('ghostDot').style.display='block';
+    $('ghostToTarget').setAttribute('x1',ghost.x);
+    $('ghostToTarget').setAttribute('y1',ghost.y);
+    $('ghostToTarget').setAttribute('x2',state.target.x);
+    $('ghostToTarget').setAttribute('y2',state.target.y);
+    $('ghostToTarget').style.display='block';
+  }else{
+    $('ghostDot').style.display='none';
+    $('ghostToTarget').style.display='none';
+  }
+  
+  // تحديث خط السداد
+  const aimTarget=ghost||state.target;
+  $('strikerLine').setAttribute('x1',state.striker.x);
+  $('strikerLine').setAttribute('y1',state.striker.y);
+  $('strikerLine').setAttribute('x2',aimTarget.x);
+  $('strikerLine').setAttribute('y2',aimTarget.y);
+  $('strikerLine').setAttribute('stroke',state.color);
+  $('strikerLine').setAttribute('stroke-width',state.thickness);
+  
+  // تحديث نقاط التحكم
+  $('strikerDot').setAttribute('cx',state.striker.x);
+  $('strikerDot').setAttribute('cy',state.striker.y);
+  $('targetDot').setAttribute('cx',state.target.x);
+  $('targetDot').setAttribute('cy',state.target.y);
+  
+  // حساب المسار
+  if(state.board&&state.showBounce){
+    const dir=Vec.sub(aimTarget,state.striker);
+    const{path,bouncePts}=calcCoinPath(
+      state.target,dir,state.coinRadius,state.board.rect,state.maxBounces
+    );
+    
+    // رسم مسار القطعة
+    let d='';
+    if(path.length>0){
+      d=`M ${path[0].x} ${path[0].y}`;
+      for(let i=1;i<path.length;i++) d+=` L ${path[i].x} ${path[i].y}`;
+    }
+    $('coinPath').setAttribute('d',d);
+    $('coinPath').style.display=path.length>1?'block':'none';
+    
+    // نقاط الارتداد
+    const bpGroup=$('bouncePoints');
+    bpGroup.innerHTML='';
+    bouncePts.forEach((p,i)=>{
+      const c=document.createElementNS(SVG_NS,'circle');
+      c.setAttribute('cx',p.x);c.setAttribute('cy',p.y);c.setAttribute('r',8);
+      c.setAttribute('fill','#a855f7');c.setAttribute('stroke','#fff');c.setAttribute('stroke-width',2);
+      bpGroup.appendChild(c);
+    });
+    
+    $('bounceInfo').textContent=bouncePts.length;
+    
+    // زوايا الارتداد
+    if(state.showAngles){
+      // سيتم إضافتها لاحقاً
+    }
+  }else{
+    $('coinPath').style.display='none';
+    $('bouncePoints').innerHTML='';
+    $('bounceInfo').textContent='0';
+  }
+  
+  // Bank Shot
+  if(state.tool==='bank'&&state.board&&state.selectedPocket){
+    const bank=calcBankShot(state.striker,state.target,state.selectedPocket,state.board.rect);
+    if(bank){
+      $('bankLine').setAttribute('x1',state.striker.x);
+      $('bankLine').setAttribute('y1',state.striker.y);
+      $('bankLine').setAttribute('x2',bank.wallPoint.x);
+      $('bankLine').setAttribute('y2',bank.wallPoint.y);
+      $('bankLine').style.display='block';
+      $('wallTarget').setAttribute('cx',bank.wallPoint.x);
+      $('wallTarget').setAttribute('cy',bank.wallPoint.y);
+      $('wallTarget').style.display='block';
+      $('bankInfoRow').style.display='flex';
+      $('bankPoint').textContent=`(${bank.wallPoint.x.toFixed(0)},${bank.wallPoint.y.toFixed(0)})`;
+    }
+  }else{
+    $('bankLine').style.display='none';
+    $('wallTarget').style.display='none';
+    $('bankInfoRow').style.display='none';
+  }
+  
+  // جيب محدد
+  if(state.selectedPocket){
+    $('pocketSelect').setAttribute('cx',state.selectedPocket.x);
+    $('pocketSelect').setAttribute('cy',state.selectedPocket.y);
+    $('pocketSelect').style.display='block';
+  }else{
+    $('pocketSelect').style.display='none';
+  }
+  
+  // تسميات
+  const midX=(state.striker.x+aimTarget.x)/2;
+  const midY=(state.striker.y+aimTarget.y)/2;
+  const angle=Math.atan2(aimTarget.y-state.striker.y,aimTarget.x-state.striker.x)*180/Math.PI;
+  const normAngle=((angle%360)+360)%360;
+  const dist=Vec.dist(state.striker,aimTarget);
+  
+  $('angleLabel').setAttribute('x',midX);
+  $('angleLabel').setAttribute('y',midY-25);
+  $('angleLabel').textContent=`${normAngle.toFixed(1)}°`;
+  
+  $('distLabel').setAttribute('x',midX);
+  $('distLabel').setAttribute('y',midY+10);
+  $('distLabel').textContent=`${dist.toFixed(0)}px`;
+  
+  // معلومات
+  $('strikerPos').textContent=`(${state.striker.x.toFixed(0)},${state.striker.y.toFixed(0)})`;
+  $('targetPos').textContent=`(${state.target.x.toFixed(0)},${state.target.y.toFixed(0)})`;
+  $('ghostPos').textContent=ghost?`(${ghost.x.toFixed(0)},${ghost.y.toFixed(0)})`:'—';
+  $('aimAngle').textContent=`${normAngle.toFixed(1)}°`;
+  $('aimDist').textContent=`${dist.toFixed(0)}px`;
+}
+
+// ============ السحب ============
+function setupDrag(el,onMove,onStart,onEnd){
+  el.addEventListener('pointerdown',e=>{
+    state.dragging=el.id;
+    const pos=screenToSVG(e.clientX,e.clientY);
+    const elPos={x:+el.getAttribute('cx'),y:+el.getAttribute('cy')};
+    state.dragOffset={x:pos.x-elPos.x,y:pos.y-elPos.y};
+    el.setPointerCapture(e.pointerId);
+    if(onStart)onStart(pos);
+    e.stopPropagation();
+  });
+  el.addEventListener('pointermove',e=>{
+    if(state.dragging!==el.id)return;
+    const pos=screenToSVG(e.clientX,e.clientY);
+    const newPos={x:pos.x-state.dragOffset.x,y:pos.y-state.dragOffset.y};
+    
+    // Snap للجيب
+    if(state.snapPockets&&state.pockets.length===4){
+      for(const p of state.pockets){
+        if(Vec.dist(newPos,p)<40){newPos.x=p.x;newPos.y=p.y;break}
+      }
+    }
+    
+    onMove(newPos);
+    update();
+  });
+  el.addEventListener('pointerup',e=>{
+    state.dragging=null;
+    if(onEnd)onEnd();
+  });
+}
+
+setupDrag($('strikerDot'),p=>{state.striker=p});
+setupDrag($('targetDot'),p=>{state.target=p});
+setupDrag($('pocketSelect'),p=>{
+  if(state.selectedPocket){state.selectedPocket=p}
+});
+
+// مقابض الأركان
+document.querySelectorAll('.corner').forEach(el=>{
+  el.addEventListener('pointerdown',e=>{
+    const idx=+el.dataset.corner;
+    const dragCorner=(pos)=>{
+      state.board.corners[idx]=pos;
+      update();
+    };
+    el.addEventListener('pointermove',ev=>{
+      dragCorner(screenToSVG(ev.clientX,ev.clientY));
+    });
+    el.addEventListener('pointerup',()=>{
+      el.removeEventListener('pointermove',dragCorner);
+    });
+    el.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+  });
+});
+
+// ============ الأدوات ============
+document.querySelectorAll('[data-tool]').forEach(btn=>{
+  btn.onclick=()=>{
+    state.tool=btn.dataset.tool;
+    document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b===btn));
+    $('instructions').innerHTML=instructions[state.tool];
+    
+    if(state.tool==='board'){
+      if(!state.board){
+        // إنشاء لوحة افتراضية
+        state.board={corners:[{x:100,y:100},{x:900,y:100},{x:100,y:900},{x:900,y:900}]};
+      }
+    }
+    update();
+  };
+});
+
+// التبويبات
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.onclick=()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t===tab));
+    document.querySelectorAll('.tab-content').forEach(c=>c.style.display='none');
+    $(`tab-${tab.dataset.tab}`).style.display='block';
+  };
+});
+
+// الجيوب
+$('p0').onclick=()=>selectPocket(0);
+$('p1').onclick=()=>selectPocket(1);
+$('p2').onclick=()=>selectPocket(2);
+$('p3').onclick=()=>selectPocket(3);
+
+function selectPocket(i){
+  if(state.tool!=='pocket'&&state.tool!=='aim')return;
+  state.selectedPocket=state.pockets[i];
+  update();
+}
+
+// الشفافية
+$('opacity').oninput=e=>{
+  state.opacity=e.target.value/100;
+  $('opVal').textContent=e.target.value+'%';
+};
+
+// السمك
+$('thickness').oninput=e=>{
+  state.thickness=+e.target.value;
+  $('thVal').textContent=e.target.value;
+  update();
+};
+
+// اللون
+document.querySelectorAll('.color-dot').forEach(dot=>{
+  dot.onclick=()=>{
+    state.color=dot.dataset.c;
+    document.querySelectorAll('.color-dot').forEach(d=>d.classList.toggle('on',d===dot));
+    update();
+  };
+});
+
+// خيارات متقدمة
+$('showGhost').onchange=e=>{state.showGhost=e.target.checked;update()};
+$('showBounce').onchange=e=>{state.showBounce=e.target.checked;update()};
+$('snapPockets').onchange=e=>{state.snapPockets=e.target.checked};
+$('maxBounce').oninput=e=>{state.maxBounces=+e.target.value;$('mbVal').textContent=e.target.value;update()};
+$('coinRadius').oninput=e=>{state.coinRadius=+e.target.value;$('crVal').textContent=e.target.value;update()};
+
+// فيزياء
+$('friction').oninput=e=>{state.friction=e.target.value/100;$('frVal').textContent=e.target.value+'%'};
+$('elasticity').oninput=e=>{state.elasticity=e.target.value/100;$('elVal').textContent=e.target.value+'%'};
+$('showAngles').onchange=e=>{state.showAngles=e.target.checked;update()};
+
+// محاكاة
+$('simulateBtn').onclick=()=>{
+  if(state.simulating)return;
+  state.simulating=true;
+  $('simulateBtn').classList.add('on');
+  
+  // محاكاة بسيطة: تحريك السداد نحو الهدف
+  const dir=Vec.norm(Vec.sub(state.target,state.striker));
+  let pos={...state.striker};
+  let vel=Vec.mul(dir,15);
+  const steps=60;
+  let step=0;
+  
+  const animate=()=>{
+    if(step>=steps){
+      state.simulating=false;
+      $('simulateBtn').classList.remove('on');
+      return;
+    }
+    pos=Vec.add(pos,vel);
+    vel=Vec.mul(vel,1-state.friction*0.02);
+    $('strikerDot').setAttribute('cx',pos.x);
+    $('strikerDot').setAttribute('cy',pos.y);
+    state.striker=pos;
+    update();
+    step++;
+    requestAnimationFrame(animate);
+  };
+  animate();
+};
+
+// شبكة
+$('gridBtn').onclick=()=>{
+  state.showGrid=!state.showGrid;
+  $('gridRect').style.display=state.showGrid?'block':'none';
+  $('gridBtn').classList.toggle('on',state.showGrid);
+};
+
+// إعادة
+$('resetBtn').onclick=()=>{
+  state.striker={x:500,y:700};
+  state.target={x:500,y:400};
+  state.selectedPocket=null;
+  state.board=null;
+  update();
+};
+
+// إخفاء
+$('hideBtn').onclick=()=>{
+  state.hidden=!state.hidden;
+  $('hideBtn').textContent=state.hidden?'👁️ إظهار':'👻 إخفاء';
+  update();
+};
+
+// حفظ
+$('saveBtn').onclick=()=>{
+  const data=JSON.stringify({
+    board:state.board,
+    striker:state.striker,
+    target:state.target,
+    selectedPocket:state.selectedPocket
+  });
+  localStorage.setItem('carromProSave',data);
+  $('saveBtn').textContent='✅ تم!';
+  setTimeout(()=>$('saveBtn').textContent='💾 حفظ',1500);
+};
+
+// تحميل محفوظ
+const saved=localStorage.getItem('carromProSave');
+if(saved){
+  try{
+    const d=JSON.parse(saved);
+    if(d.board)state.board=d.board;
+    if(d.striker)state.striker=d.striker;
+    if(d.target)state.target=d.target;
+    if(d.selectedPocket)state.selectedPocket=d.selectedPocket;
+  }catch(e){}
+}
+
+// سحب اللوحة
+let panelDrag=null;
+$('panel').querySelector('.handle').addEventListener('pointerdown',e=>{
+  panelDrag={el:$('panel'),ox:e.clientX-$('panel').offsetLeft,oy:e.clientY-$('panel').offsetTop};
   $('panel').setPointerCapture(e.pointerId);
 });
 window.addEventListener('pointermove',e=>{
-  if(dragP){$('panel').style.left=(e.clientX-dragP.ox)+'px';$('panel').style.top=(e.clientY-dragP.oy)+'px'}
-  if(dragPivot){updatePivot(e.clientX,e.clientY)}
-  if(dragEnd){updateEnd(e.clientX,e.clientY)}
+  if(panelDrag){
+    $('panel').style.left=(e.clientX-panelDrag.ox)+'px';
+    $('panel').style.top=(e.clientY-panelDrag.oy)+'px';
+  }
 });
-window.addEventListener('pointerup',()=>dragP=dragPivot=dragEnd=null);
+window.addEventListener('pointerup',()=>{panelDrag=null});
 
-// ===== سحب نقطة الارتكاز =====
-let dragPivot=null;
-$('pivot').addEventListener('pointerdown',e=>{
-  dragPivot=true;$('pivot').setPointerCapture(e.pointerId);e.stopPropagation();
-});
-function updatePivot(x,y){
-  $('pivot').style.left=x+'px';$('pivot').style.top=y+'px';
-  // تحديث موقع الخط
-  const lx=parseFloat($('aimLine').style.left),ly=parseFloat($('aimLine').style.top);
-  $('aimLine').style.left=x+'px';$('aimLine').style.top=y+'px';
-  $('ghostLine').style.left=x+'px';$('ghostLine').style.top=y+'px';
-  $('ruler').style.left=x+'px';$('ruler').style.top=y+'px';
-  $('crossH').style.top=y+'px';$('crossV').style.left=x+'px';
-  updateAngle();
-}
-
-// ===== سحب رأس الخط =====
-let dragEnd=null;
-$('lineEnd').addEventListener('pointerdown',e=>{
-  dragEnd=true;$('lineEnd').setPointerCapture(e.pointerId);e.stopPropagation();
-});
-function updateEnd(x,y){
-  const px=parseFloat($('pivot').style.left),py=parseFloat($('pivot').style.top);
-  $('lineEnd').style.left=x+'px';$('lineEnd').style.top=y+'px';
-  const dx=x-px,dy=y-py;
-  lineLen=Math.hypot(dx,dy);
-  angle=Math.atan2(dy,dx)*180/Math.PI;
-  $('aimLine').style.width=lineLen+'px';
-  $('aimLine').style.transform=`rotate(${angle}deg)`;
-  $('ghostLine').style.width=lineLen+'px';
-  $('ghostLine').style.transform=`rotate(${angle}deg)`;
-  $('ruler').style.width=lineLen+'px';
-  $('ruler').style.transform=`rotate(${angle}deg)`;
-  // علامة الزاوية في المنتصف
-  $('angleTag').style.left=(px+dx/2)+'px';
-  $('angleTag').style.top=(py+dy/2)+'px';
-  $('angleTag').textContent=`${angle.toFixed(1)}° • ${lineLen.toFixed(0)}px`;
-  $('angleVal').textContent=angle.toFixed(1)+'°';
-  $('distVal').textContent=lineLen.toFixed(0);
-  $('pivotPos').textContent=`(${x.toFixed(0)}, ${y.toFixed(0)})`;
-}
-
-function updateAngle(){
-  const px=parseFloat($('pivot').style.left),py=parseFloat($('pivot').style.top);
-  const ex=parseFloat($('lineEnd').style.left),ey=parseFloat($('lineEnd').style.top);
-  updateEnd(ex,ey);
-}
-
-// ===== تبديل الأدوات =====
-document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{
-  tool=b.dataset.tool;
-  document.querySelectorAll('[data-tool]').forEach(x=>x.classList.toggle('on',x===b));
-  $('aimLine').style.display=tool==='aim'?'block':'none';
-  $('ghostLine').style.display=tool==='aim'?'block':'none';
-  $('ruler').style.display=tool==='ruler'?'block':'none';
-  $('crossH').style.display=tool==='cross'?'block':'none';
-  $('crossV').style.display=tool==='cross'?'block':'none';
-  $('lineEnd').style.display=tool==='aim'?'block':'none';
-  $('angleTag').style.display=tool==='aim'||tool==='ruler'?'block':'none';
-});
-
-// ===== الشفافية =====
-$('opacity').oninput=e=>{
-  const v=e.target.value;$('opVal').textContent=v+'%';
-  $('app').style.opacity=v/100;
-};
-
-// ===== السمك =====
-$('thickness').oninput=e=>{
-  thickness=+e.target.value;
-  $('aimLine').style.height=thickness+'px';
-};
-
-// ===== اللون =====
-document.querySelectorAll('.color-btn').forEach(b=>b.onclick=()=>{
-  color=b.dataset.c;
-  $('aimLine').style.background=`linear-gradient(90deg,${color},#fff)`;
-  $('aimLine').style.boxShadow=`0 0 8px ${color}`;
-  $('ghostLine').style.background=`linear-gradient(90deg,transparent,${color})`;
-  $('ruler').style.background=`repeating-linear-gradient(90deg,${color} 0,${color} 2px,transparent 2px,transparent 10px)`;
-});
-
-// ===== إخفاء/إظهار =====
-$('ghostBtn').onclick=()=>{
-  hidden=!hidden;
-  ['pivot','aimLine','ghostLine','ruler','crossH','crossV','angleTag','lineEnd'].forEach(id=>{
-    $(id).style.opacity=hidden?0:1;
-  });
-};
-
-// ===== تصغير =====
-$('minBtn').onclick=()=>{
-  const b=$('panelBody');
-  b.style.display=b.style.display==='none'?'block':'none';
-};
-
-// ===== تهيئة أولية =====
-updateEnd(window.innerWidth/2+200, window.innerHeight/2);
+// تهيئة
+update();
 </script>
 </body>
 </html>
