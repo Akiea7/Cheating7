@@ -1,39 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="380dp"
+    android:layout_height="460dp"
     android:background="#00000000">
 
-    <!-- شريط أزرار علوي للتحكم -->
+    <!-- المسطرة التفاعلية والخطوط والانعكاسات -->
+    <com.sam.ruleroverlay.RulerOverlayView
+        android:id="@+id/rulerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="46dp" />
+
+    <!-- شريط تحكم علوي -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
         android:orientation="horizontal"
-        android:padding="6dp"
-        android:background="#AA1E1E1E">
+        android:padding="4dp"
+        android:background="#CC1A1A1A">
+
+        <Button
+            android:id="@+id/btnBounces"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:text="ارتداد: 2"
+            android:textSize="11sp"
+            android:layout_marginEnd="6dp" />
+
+        <Button
+            android:id="@+id/btnReset"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:text="إعادة"
+            android:textSize="11sp"
+            android:layout_marginEnd="6dp" />
 
         <Button
             android:id="@+id/btnMinimize"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:text="تصغير"
-            android:textSize="12sp"
-            android:layout_marginEnd="8dp" />
+            android:textSize="11sp"
+            android:layout_marginEnd="6dp" />
 
         <Button
             android:id="@+id/btnClose"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:text="إغلاق"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
     </LinearLayout>
-
-    <!-- منطقة الشفافية والقياس -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_marginTop="48dp"
-        android:background="#2200E676" />
 
 </FrameLayout>
