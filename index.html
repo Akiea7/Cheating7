@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>🎯 مساعد تصويب الكيرم — Carrom Aim Helper</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
+  body{font-family:'Cairo',sans-serif;user-select:none}
+  .piece{touch-action:none;transition:box-shadow .15s}
+  .pocket{position:absolute;width:9%;height:9%;transform:translate(-50%,-50%);
+    background:radial-gradient(circle at 35% 35%,#3a2a1a,#000 70%);border-radius:50%;
+    box-shadow:inset 0 3px 8px rgba(0,0,0,.9),0 0 0 3px rgba(120,80,30,.5);
+    cursor:pointer;z-index:6;transition:outline .15s}
+  .pocket.sel{outline:3px solid #22c55e;outline-offset:2px}
+  .mbtn{padding:.5rem;border-radius:.75rem;font-weight:700;font-size:.85rem;
+    background:#065f46;color:#d1fae5;transition:all .15s}
+  .mbtn.on{background:#f59e0b;color:#1f2937;box-shadow:0 0 12px rgba(245,158,11,.5)}
+  .mbtn:hover{transform:translateY(-1px)}
+</style>
+</head>
+<body class="bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-950 min-h-screen p-3 md:p-6">
+
+<div class="max-w-7xl mx-auto">
+  <header class="text-center mb-5">
+    <h1 class="text-2xl md:text-4xl font-black text-amber-300 drop-shadow-[0_2px_8px_rgba(0,0,0,.6)]">🎯 مساعد تصويب الكيرم</h1>
+    <p class="text-emerald-300/80 mt-1 text-sm md:text-base">ضع القطع • اختر الهدف • وشاهد خط التصويب ومسار الارتداد 😈</p>
+  </header>
+
+  <div class="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-5 items-start">
+
+    <!-- ============ اللوحة ============ -->
+    <div class="bg-gradient-to-br from-yellow-700 to-amber-800 rounded-[2rem] p-3 shadow-2xl ring-4 ring-yellow-900/60">
+      <div id="board" class="relative w-full aspect-square rounded-2xl overflow-hidden cursor-crosshair"
+           style="background:radial-gradient(circle at 50% 50%,#e6c49a 0%,#d9b38c 55%,#c9a06f 100%)">
+        <div class="pocket" data-pocket="0" style="left:5.5%;top:5.5%"></div>
+        <div class="pocket" data-pocket="1" style="left:94.5%;top:5.5%"></div>
+        <div class="pocket" data-pocket="2" style="left:5.5%;top:94.5%"></div>
+        <div class="pocket" data-pocket="3" style="left:94.5%;top:94.5%"></div>
+        <div id="pieces"></div>
+        <svg id="overlay" viewBox="0 0 100 100" preserveAspectRatio="none"
+             class="absolute inset-0 w-full h-full pointer-events-none z-10">
+          <g id="decor"></g><g id="aim"></g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- ============ التحكم ============ -->
+    <aside class="space-y-4">
+      <div class="bg-emerald-950/60 rounded-2xl p-4 ring-1 ring-emerald-700/40">
+        <h2 class="text-amber-300 font-bold mb-3">🛠️ الوضع</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="mbtn" data-mode="add">➕ إضافة قطعة</button>
+          <button class="mbtn" data-mode="move">✋ تحريك</button>
+          <button class="mbtn on" data-mode="aim">🎯 تصويب</button>
+          <button class="mbtn" data-mode="erase">🗑️ مسح قطعة</button>
+        </div>
+      </div>
+
+      <div id="addPanel" class="hidden bg-emerald-950/60 rounded-2xl p-4 ring-1 ring-emerald-700/40">
+        <h2 class="text-amber-300 font-bold mb-3">نوع القطعة</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="mbtn on" data-add="black">⚫ أسود</button>
+          <button class="mbtn" data-add="white">⚪ أبيض</button>
+          <button class="mbtn" data-add="queen">🔴 الملكة</button>
+          <button class="mbtn" data-add="striker">🟢 السداد</button>
+        </div>
+      </div>
+
+      <div id="aimPanel" class="bg-emerald-950/60 rounded-2xl p-4 ring-1 ring-emerald-700/40">
+        <h2 class="text-amber-300 font-bold mb-2">🎯 خطوات التصويب</h2>
+        <ol class="text-emerald-200/90 text-xs space-y-1 mb-3 list-decimal pr-4">
+          <li>تأكد إن عندك <b>سداد أخضر</b> وقطعة هدف</li>
+          <li>اضغط على <b>القطعة</b> اللي تبي تصوب عليها</li>
+          <li>اضغط على <b>الجيب</b> (الدائرة السوداء بالزاوية)</li>
+        </ol>
+        <div id="info" class="text-xs space-y-2"></div>
+      </div>
+
+      <div class="bg-emerald-950/60 rounded-2xl p-4 ring-1 ring-emerald-700/40 space-y-3">
+        <div class="grid grid-cols-2 gap-2">
+          <button id="example" class="mbtn">📷 مثال</button>
+          <button id="clear" class="mbtn">🧹 تفريغ</button>
+        </div>
+        <label class="flex items-center gap-2 text-emerald-200 text-xs cursor-pointer">
+          <input type="checkbox" id="lockStriker" class="accent-amber-500">
+          قفل السداد على خط البداية (أسفل)
+        </label>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+/* ================= الحالة ================= */
+const BOARD=document.getElementById('board'), PIECES=document.getElementById('pieces');
+const M=.055, PR=.05;
+const POCKETS=[{x:M,y:M},{x:1-M,y:M},{x:M,y:1-M},{x:1-M,y:1-M}];
+const R={black:.021,white:.021,queen:.021,striker:.027};
+let pieces=[], nextId=1, mode='aim', addType='black', selCoin=null, selPocket=null, drag=null;
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const norm=v=>{const l=Math.hypot(v.x,v.y);return{x:v.x/l,y:v.y/l}};
+
+function toNorm(e){const r=BOARD.getBoundingClientRect();
+  return{x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)}}
+
+/* ================= رسم القطع ================= */
+const BG={black:'radial-gradient(circle at 35% 30%,#666,#0a0a0a 70%)',
+ white:'radial-gradient(circle at 35% 30%,#fff,#c9c4b8 75%)',
+ queen:'radial-gradient(circle at 35% 30%,#ff7b7b,#b91c1c 70%)',
+ striker:'radial-gradient(circle at 35% 30%,#86efac,#15803d 70%)'};
+
+function renderPieces(){
+  PIECES.innerHTML='';
+  for(const p of pieces){
+    const d=document.createElement('div');
+    const s=R[p.type]*200;
+    d.className='piece absolute rounded-full cursor-grab z-20';
+    d.dataset.id=p.id;
+    d.style.cssText=`width:${s}%;height:${s}%;left:${p.x*100}%;top:${p.y*100}%;transform:translate(-50%,-50%);background:${BG[p.type]}`;
+    if(p.type==='striker') d.style.boxShadow='0 0 0 2px #facc15,0 3px 8px rgba(0,0,0,.5)';
+    if(selCoin===p.id) d.style.boxShadow='0 0 0 3px #38bdf8,0 3px 8px rgba(0,0,0,.5)';
+    PIECES.appendChild(d);
+  }
+}
+
+/* ================= ديكور اللوحة ================= */
+(function drawDecor(){
+  const g=document.getElementById('decor'), e=[];
+  e.push(`<rect x="16" y="16" width="68" height="68" fill="none" stroke="#b3543f" stroke-width=".6" opacity=".65"/>`);
+  const c=[[16,16],[84,16],[16,84],[84,84]], pk=[[5.5,5.5],[94.5,5.5],[5.5,94.5],[94.5,94.5]];
+  c.forEach((v,i)=>e.push(`<line x1="${v[0]}" y1="${v[1]}" x2="${pk[i][0]}" y2="${pk[i][1]}" stroke="#b3543f" stroke-width=".5" opacity=".55"/>`));
+  e.push(`<circle cx="50" cy="50" r="13" fill="none" stroke="#c98a5e" stroke-width=".6" opacity=".45"/>`);
+  e.push(`<circle cx="50" cy="50" r="6" fill="none" stroke="#c98a5e" stroke-width=".6" opacity=".45"/>`);
+  for(let i=0;i<8;i++){const a=i*Math.PI/4;
+    e.push(`<line x1="${50+6*Math.cos(a)}" y1="${50+6*Math.sin(a)}" x2="${50+13*Math.cos(a)}" y2="${50+13*Math.sin(a)}" stroke="#c98a5e" stroke-width=".5" opacity=".35"/>`);}
+  [[25,6],[75,6],[6,25],[6,75],[94,25],[94,75],[25,94],[75,94]].forEach(b=>
+    e.push(`<circle cx="${b[0]}" cy="${b[1]}" r="3" fill="#b3543f" opacity=".5"/>`));
+  g.innerHTML=e.join('');
+})();
+
+/* ================= فيزياء المسار ================= */
+function rayCircle(p,d,c,Rr){const fx=p.x-c.x,fy=p.y-c.y,b=fx*d.x+fy*d.y,
+  cc=fx*fx+fy*fy-Rr*Rr,disc=b*b-cc;
+  if(disc<0)return null;const t=-b-Math.sqrt(disc);return t>1e-6?t:null}
+
+function predictPath(start,dir,r,exclude){
+  const pts=[{...start}]; let pos={...start}, d={...dir};
+  const others=pieces.filter(p=>!exclude.includes(p.id)&&p.type!=='striker');
+  for(let i=0;i<8;i++){
+    let tMin=Infinity,nrm=null;
+    const walls=[{a:'x',v:M+r,s:-1,n:{x:1,y:0}},{a:'x',v:1-M-r,s:1,n:{x:-1,y:0}},
+                 {a:'y',v:M+r,s:-1,n:{x:0,y:1}},{a:'y',v:1-M-r,s:1,n:{x:0,y:-1}}];
+    for(const w of walls){const dv=w.a==='x'?d.x:d.y, pv=w.a==='x'?pos.x:pos.y;
+      if(dv*w.s>0){const t=(w.v-pv)/dv; if(t>1e-6&&t<tMin){tMin=t;nrm=w.n}}}
+    let tHit=Infinity,hit=null;
+    for(const o of others){const t=rayCircle(pos,d,o,r+R[o.type]);
+      if(t&&t<tHit&&t<tMin){tHit=t;hit=o}}
+    if(hit){pts.push({x:pos.x+d.x*tHit,y:pos.y+d.y*tHit});return{pts,res:'blocked',piece:hit}}
+    const end={x:pos.x+d.x*tMin,y:pos.y+d.y*tMin}; pts.push(end);
+    for(let pi=0;pi<4;pi++) if(dist(end,POCKETS[pi])<PR+.015) return{pts,res:'pocket',pocket:pi};
+    const dot=d.x*nrm.x+d.y*nrm.y;
+    d={x:d.x-2*dot*nrm.x,y:d.y-2*dot*nrm.y}; pos=end;
+  }
+  return{pts,res:'lost'};
+}
+
+function findBlocker(from,to,exclude){
+  const others=pieces.filter(p=>!exclude.includes(p.id)&&p.type!=='striker');
+  const d=norm({x:to.x-from.x,y:to.y-from.y}), len=dist(from,to);
+  for(const o of others){const t=rayCircle(from,d,o,R.striker+R[o.type]);
+    if(t&&t<len) return o}
+  return null;
+}
+
+/* ================= حساب التصويب ================= */
+function computeAim(){
+  const st=pieces.find(p=>p.type==='striker'), co=pieces.find(p=>p.id===selCoin);
+  if(!st||!co||selPocket==null) return null;
+  const pk=POCKETS[selPocket], u=norm({x:pk.x-co.x,y:pk.y-co.y});
+  const gap=R.striker+R[co.type];
+  const ghost={x:co.x-u.x*gap,y:co.y-u.y*gap};
+  const blocked=findBlocker(st,ghost,[co.id]);
+  const path=predictPath(co,u,R[co.type],[co.id]);
+  const ang=(Math.atan2(ghost.y-st.y,ghost.x-st.x)*180/Math.PI+360)%360;
+  return{st,co,pk,ghost,blocked,path,ang};
+}
+
+/* ================= رسم خطوط التصويب ================= */
+function el(n,a){const e=document.createElementNS('http://www.w3.org/2000/svg',n);
+  for(const k in a)e.setAttribute(k,a[k]);return e}
+
+function drawAim(a){
+  const g=document.getElementById('aim'); g.innerHTML='';
+  document.querySelectorAll('.pocket').forEach(p=>p.classList.remove('sel'));
+  if(!a)return;
+  if(selPocket!=null) document.querySelector(`.pocket[data-pocket="${selPocket}"]`).classList.add('sel');
+  // خط السداد → الكرة الشبح (أحمر)
+  g.appendChild(el('line',{x1:a.st.x*100,y1:a.st.y*100,x2:a.ghost.x*100,y2:a.ghost.y*100,
+    stroke:a.blocked?'#f87171':'#ef4444','stroke-width':1.4,'stroke-dasharray':'3,2'}));
+  // الكرة الشبح
+  g.appendChild(el('circle',{cx:a.ghost.x*100,cy:a.ghost.y*100,r:R.striker*100,
+    fill:'none',stroke:'#ef4444','stroke-width':.8,'stroke-dasharray':'1.5,1.5'}));
+  // مسار القطعة (أخضر)
+  const pts=a.path.pts.map(p=>`${p.x*100},${p.y*100}`).join(' ');
+  g.appendChild(el('polyline',{points:pts,fill:'none',stroke:'#22c55e','stroke-width':1.2,
+    'stroke-dasharray':'2.5,2','stroke-linecap':'round'}));
+  // علامة الجيب أو الإعاقة
+  if(a.path.res==='pocket') g.appendChild(el('circle',{cx:a.pk.x*100,cy:a.pk.y*100,r:3,
+    fill:'#22c55e',opacity:.8}));
+  if(a.blocked){const b=a.blocked;
+    g.appendChild(el('text',{x:b.x*100,y:(b.y-R[b.type]-.02)*100,fill:'#f87171',
+      'font-size':'4','text-anchor':'middle','font-weight':'bold'})).textContent='✕';}
+}
+
+function renderInfo(a){
+  const i=document.getElementById('info');
+  if(!a){i.innerHTML='<div class="text-emerald-300/60">⚠️ تحتاج: سداد + قطعة مختارة + جيب</div>';return}
+  let status;
+  if(a.blocked) status=`<div class="text-red-400 font-bold">⚠️ محجوب! السداد بيصدم: ${a.blocked.type==='queen'?'الملكة':a.blocked.type}</div>`;
+  else if(a.path.res==='pocket') status=`<div class="text-green-400 font-bold">✅ ${a.path.pts.length-1===1?'تسديدة مباشرة!':'ارتداد '+ (a.path.pts.length-2)+' جدار — وبعدها الجيب!'}</div>`;
+  else status=`<div class="text-yellow-400">↪️ المسار ما يوصل الجيب مباشرة — جرّب زاوية ثانية</div>`;
+  i.innerHTML=`${status}
+  <div class="bg-emerald-900/60 rounded-lg p-2 text-emerald-100">📐 زاوية التصويب: <b class="text-amber-300">${a.ang.toFixed(1)}°</b></div>
+  <div class="text-emerald-300/70">👻 صوّب السداد نحو دائرة <b class="text-red-400">الكرة الشبح</b> الحمراء بالضبط!</div>`;
+}
+
+function update(){renderPieces();const a=computeAim();drawAim(a);renderInfo(a)}
+
+/* ================= الأحداث ================= */
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+  mode=b.dataset.mode;
+  document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('on',x===b));
+  document.getElementById('addPanel').classList.toggle('hidden',mode!=='add');
+  document.getElementById('aimPanel').classList.toggle('hidden',mode!=='aim');
+});
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{
+  addType=b.dataset.add;
+  document.querySelectorAll('[data-add]').forEach(x=>x.classList.toggle('on',x===b));
+});
+
+BOARD.addEventListener('pointerdown',e=>{
+  const n=toNorm(e), pk=e.target.closest('.pocket'), pc=e.target.closest('.piece');
+  if(mode==='aim'&&pk){selPocket=+pk.dataset.pocket;update();return}
+  if(mode==='add'&&!pc){
+    if(addType==='striker') pieces=pieces.filter(p=>p.type!=='striker');
+    pieces.push({id:nextId++,type:addType,x:n.x,y:n.y});update();return}
+  if(mode==='erase'&&pc){pieces=pieces.filter(p=>p.id!=pc.dataset.id);update();return}
+  if(mode==='aim'&&pc){const p=pieces.find(x=>x.id==pc.dataset.id);
+    if(p.type!=='striker')selCoin=p.id;update();return}
+  if(mode==='move'&&pc){drag=+pc.dataset.id;BOARD.setPointerCapture(e.pointerId)}
+});
+BOARD.addEventListener('pointermove',e=>{
+  if(drag==null)return;const n=toNorm(e),p=pieces.find(x=>x.id===drag),r=R[p.type];
+  if(p.type==='striker'&&document.getElementById('lockStriker').checked)
+    p.x=clamp(n.x,M+r,1-M-r),p.y=1-M-r;
+  else{p.x=clamp(n.x,M+r,1-M-r);p.y=clamp(n.y,M+r,1-M-r)}
+  update();
+});
+window.addEventListener('pointerup',()=>drag=null);
+
+document.getElementById('clear').onclick=()=>{pieces=[];selCoin=null;selPocket=null;update()};
+document.getElementById('example').onclick=()=>{
+  pieces=[
+    {id:nextId++,type:'striker',x:.62,y:.37},{id:nextId++,type:'queen',x:.545,y:.575},
+    {id:nextId++,type:'black',x:.35,y:.59},{id:nextId++,type:'black',x:.49,y:.60},
+    {id:nextId++,type:'black',x:.46,y:.635},{id:nextId++,type:'white',x:.42,y:.60},
+    {id:nextId++,type:'white',x:.38,y:.625},{id:nextId++,type:'white',x:.45,y:.665},
+    {id:nextId++,type:'white',x:.55,y:.68},{id:nextId++,type:'white',x:.70,y:.72}];
+  selCoin=pieces[1].id; selPocket=3; mode='aim'; update();
+};
+update();
+</script>
+</body>
+</html>
