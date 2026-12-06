@@ -10,7 +10,7 @@ public class ScreenVisionAnalyzer {
 
     public static class Disc {
         public final float x, y, r;
-        public final int type; // 0 = neutral/striker, 1 = red, 2 = dark
+        public final int type; // 1 = red, 2 = dark, 3 = light/white
 
         public Disc(float x, float y, float r, int type) {
             this.x = x;
@@ -39,94 +39,155 @@ public class ScreenVisionAnalyzer {
         }
     }
 
+    private Float prevStrikerX = null;
+    private Float prevStrikerY = null;
+    private float lastAimDx = 0f;
+    private float lastAimDy = -1f;
+
     public VisionResult analyze(Bitmap bitmap, int viewWidth, int viewHeight) {
         int bw = bitmap.getWidth();
         int bh = bitmap.getHeight();
-        int step = Math.max(4, Math.min(bw, bh) / 140);
+        int step = Math.max(3, Math.min(bw, bh) / 160);
 
-        int minX = bw, maxX = 0, minY = bh, maxY = 0;
-        int boardSamples = 0;
+        // حساب توزيع البكسلات الخشبية أفقياً وعمودياً لاكتشاف حدود الرقعة بدقة
+        int[] colWoodCount = new int[bw];
+        int[] rowWoodCount = new int[bh];
 
-        List<float[]> redPts = new ArrayList<>();
-        List<float[]> darkPts = new ArrayList<>();
-
-        for (int y = step; y < bh - step; y += step) {
-            for (int x = step; x < bw - step; x += step) {
+        for (int y = 0; y < bh; y += step) {
+            for (int x = 0; x < bw; x += step) {
                 int c = bitmap.getPixel(x, y);
                 int r = Color.red(c);
                 int g = Color.green(c);
                 int b = Color.blue(c);
 
-                // كشف الخشب الفاتح للرقعة (يستبعد الخلفية الزرقاء الداكنة بالخارج)
-                boolean isBoardWood = (r > 155 && g > 115 && b > 65 && r > b + 35);
-                if (isBoardWood) {
-                    boardSamples++;
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-
-                    // تصنيف الأقراص الحمراء والداكنة داخل الرقعة
-                    if (r > 165 && g < 85 && b < 85) {
-                        redPts.add(new float[]{x, y});
-                    } else if (r < 75 && g < 75 && b < 85) {
-                        darkPts.add(new float[]{x, y});
-                    }
+                // خشب الرقعة الفاتح يمتاز بارتفاع R و G وانخفاض نسبي في B مقارنة بـ R
+                if (r > 170 && g > 130 && b > 75 && (r - b) > 55 && g < 225) {
+                    for (int dx = 0; dx < step && x + dx < bw; dx++) colWoodCount[x + dx]++;
+                    for (int dy = 0; dy < step && y + dy < bh; dy++) rowWoodCount[y + dy]++;
                 }
             }
+        }
+
+        int maxCol = 1, maxRow = 1;
+        for (int v : colWoodCount) if (v > maxCol) maxCol = v;
+        for (int v : rowWoodCount) if (v > maxRow) maxRow = v;
+
+        int leftB = 0, rightB = bw - 1;
+        for (int x = 0; x < bw; x++) {
+            if (colWoodCount[x] > maxCol * 0.35f) { leftB = x; break; }
+        }
+        for (int x = bw - 1; x >= 0; x--) {
+            if (colWoodCount[x] > maxCol * 0.35f) { rightB = x; break; }
+        }
+
+        int topB = 0, bottomB = bh - 1;
+        for (int y = 0; y < bh; y++) {
+            if (rowWoodCount[y] > maxRow * 0.35f) { topB = y; break; }
+        }
+        for (int y = bh - 1; y >= 0; y--) {
+            if (rowWoodCount[y] > maxRow * 0.35f) { bottomB = y; break; }
         }
 
         float scaleX = (float) viewWidth / bw;
         float scaleY = (float) viewHeight / bh;
 
         RectF boardRect;
-        if (boardSamples > 80 && maxX > minX + 60 && maxY > minY + 60) {
-            boardRect = new RectF(minX * scaleX, minY * scaleY, maxX * scaleX, maxY * scaleY);
+        if (rightB - leftB > bw * 0.35f && bottomB - topB > bh * 0.2f) {
+            boardRect = new RectF(leftB * scaleX, topB * scaleY, rightB * scaleX, bottomB * scaleY);
         } else {
-            float size = Math.min(viewWidth - 60f, viewHeight - 160f);
+            float size = Math.min(viewWidth - 48f, viewHeight * 0.55f);
             float l = (viewWidth - size) / 2f;
             float t = (viewHeight - size) / 2f;
             boardRect = new RectF(l, t, l + size, t + size);
         }
 
+        // جمع مواقع الأقراص والنقاط البيضاء داخل الرقعة
+        List<float[]> redPts = new ArrayList<>();
+        List<float[]> darkPts = new ArrayList<>();
+        List<float[]> whiteDots = new ArrayList<>();
+
+        int startX = Math.max(0, leftB);
+        int endX = Math.min(bw - 1, rightB);
+        int startY = Math.max(0, topB);
+        int endY = Math.min(bh - 1, bottomB);
+
+        for (int y = startY; y <= endY; y += step) {
+            for (int x = startX; x <= endX; x += step) {
+                int c = bitmap.getPixel(x, y);
+                int r = Color.red(c);
+                int g = Color.green(c);
+                int b = Color.blue(c);
+
+                if (r > 175 && g < 85 && b < 85) {
+                    redPts.add(new float[]{x, y});
+                } else if (r < 75 && g < 75 && b < 85) {
+                    darkPts.add(new float[]{x, y});
+                } else if (r > 225 && g > 225 && b > 225) {
+                    whiteDots.add(new float[]{x, y});
+                }
+            }
+        }
+
         List<Disc> discs = new ArrayList<>();
         float discR = Math.max(12f, boardRect.width() * 0.028f);
 
-        for (float[] pt : clusterPoints(redPts, step * 2.2f)) {
+        for (float[] pt : clusterPoints(redPts, step * 2.5f)) {
             discs.add(new Disc(pt[0] * scaleX, pt[1] * scaleY, discR, 1));
         }
-        for (float[] pt : clusterPoints(darkPts, step * 2.2f)) {
+        for (float[] pt : clusterPoints(darkPts, step * 2.5f)) {
             discs.add(new Disc(pt[0] * scaleX, pt[1] * scaleY, discR, 2));
         }
 
-        // موقع افتراضي للمضرب قرب أسفل الرقعة مع إمكانية توجيهه نحو أقرب قرص
-        float strikerX = boardRect.centerX() + boardRect.width() * 0.14f;
-        float strikerY = boardRect.bottom - boardRect.height() * 0.16f;
+        // تحديد موقع المضرب: إذا ظهرت نقاط بيضاء متتالية للتصويب نبدأ من أقرب نقطة للأسفل/المضرب
+        float strikerX = prevStrikerX != null ? prevStrikerX : boardRect.centerX();
+        float strikerY = prevStrikerY != null ? prevStrikerY : (boardRect.top + boardRect.height() * 0.22f);
 
-        float aimDx = 0f, aimDy = -1f;
-        boolean hasAim = false;
+        List<float[]> dotClusters = clusterPoints(whiteDots, step * 2.2f);
+        if (dotClusters.size() >= 2) {
+            // نرتب النقاط البيضاء من الأسفل للأعلى أو حسب القرب من المضرب
+            float[] first = dotClusters.get(0);
+            float[] last = dotClusters.get(dotClusters.size() - 1);
 
-        if (!discs.isEmpty()) {
-            Disc target = discs.get(0);
-            float bestDist = Float.MAX_VALUE;
+            float fx = first[0] * scaleX;
+            float fy = first[1] * scaleY;
+            float lx = last[0] * scaleX;
+            float ly = last[1] * scaleY;
+
+            // غالباً أول نقطة قريبة من المضرب وآخر نقطة باتجاه التصويب
+            strikerX = fx;
+            strikerY = fy;
+
+            float vx = lx - fx;
+            float vy = ly - fy;
+            float len = (float) Math.hypot(vx, vy);
+            if (len > 4f) {
+                lastAimDx = vx / len;
+                lastAimDy = vy / len;
+            }
+        } else if (!discs.isEmpty()) {
+            // إذا لم تظهر نقاط تصويب حالياً، نوجه نحو أقرب قرص للمضرب الحالي
+            Disc nearest = discs.get(0);
+            float best = Float.MAX_VALUE;
             for (Disc d : discs) {
                 float dist = (float) Math.hypot(d.x - strikerX, d.y - strikerY);
-                if (dist > discR * 2f && dist < bestDist) {
-                    bestDist = dist;
-                    target = d;
+                if (dist > discR * 1.5f && dist < best) {
+                    best = dist;
+                    nearest = d;
                 }
             }
-            float vx = target.x - strikerX;
-            float vy = target.y - strikerY;
+            float vx = nearest.x - strikerX;
+            float vy = nearest.y - strikerY;
             float len = (float) Math.hypot(vx, vy);
-            if (len > 1f) {
-                aimDx = vx / len;
-                aimDy = vy / len;
-                hasAim = true;
+            if (len > 4f) {
+                lastAimDx = vx / len;
+                lastAimDy = vy / len;
             }
         }
 
-        return new VisionResult(boardRect, discs, strikerX, strikerY, aimDx, aimDy, hasAim);
+        prevStrikerX = strikerX;
+        prevStrikerY = strikerY;
+
+        return new VisionResult(boardRect, discs, strikerX, strikerY, lastAimDx, lastAimDy, true);
     }
 
     private List<float[]> clusterPoints(List<float[]> pts, float radius) {
