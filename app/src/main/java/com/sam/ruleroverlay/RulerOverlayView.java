@@ -3,23 +3,22 @@ package com.sam.ruleroverlay;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.DashPathEffect;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.util.AttributeSet;
-import android.view.MotionEvent;
 import android.view.View;
+import java.util.Collections;
+import java.util.List;
 
 public class RulerOverlayView extends View {
 
-    private Paint boardPaint, handlePaint, pocketPaint, strikerPaint, coinPaint, aimPaint, bouncePaint, ghostPaint, textPaint;
-
-    private float left, top, right, bottom;
-    private float strikerX, strikerY, strikerRadius = 24f;
-    private float coinX, coinY, coinRadius = 20f;
-    private float aimX, aimY, aimRadius = 18f;
-
+    private Paint boardPaint, linePaint, bouncePaint, ringPaint, redDiscPaint, darkDiscPaint;
+    private RectF boardRect = new RectF();
+    private List<ScreenVisionAnalyzer.Disc> discs = Collections.emptyList();
+    private float strikerX = 0f, strikerY = 0f, strikerRadius = 24f;
+    private float aimDx = 0f, aimDy = -1f;
+    private boolean hasVision = false;
     private int maxBounces = 2;
-    private String activeDrag = null;
 
     public RulerOverlayView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -28,260 +27,160 @@ public class RulerOverlayView extends View {
 
     private void initPaints() {
         boardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        boardPaint.setColor(Color.parseColor("#E6FFC107"));
+        boardPaint.setColor(Color.parseColor("#66FFC107"));
         boardPaint.setStyle(Paint.Style.STROKE);
-        boardPaint.setStrokeWidth(4f);
+        boardPaint.setStrokeWidth(3f);
 
-        handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        handlePaint.setColor(Color.parseColor("#FFFFC107"));
-        handlePaint.setStyle(Paint.Style.FILL);
-
-        pocketPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pocketPaint.setColor(Color.parseColor("#59FF5252"));
-        pocketPaint.setStyle(Paint.Style.FILL);
-
-        strikerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        strikerPaint.setColor(Color.parseColor("#FF00E676"));
-        strikerPaint.setStyle(Paint.Style.STROKE);
-        strikerPaint.setStrokeWidth(4f);
-
-        coinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        coinPaint.setColor(Color.parseColor("#FFFF4081"));
-        coinPaint.setStyle(Paint.Style.STROKE);
-        coinPaint.setStrokeWidth(4f);
-
-        aimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        aimPaint.setColor(Color.parseColor("#FFFFFFFF"));
-        aimPaint.setStyle(Paint.Style.STROKE);
-        aimPaint.setStrokeWidth(3f);
+        linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        linePaint.setColor(Color.parseColor("#E6FFFFFF"));
+        linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeWidth(3.5f);
 
         bouncePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bouncePaint.setColor(Color.parseColor("#FFFFEA00"));
+        bouncePaint.setColor(Color.parseColor("#E6FFEA00"));
         bouncePaint.setStyle(Paint.Style.STROKE);
-        bouncePaint.setStrokeWidth(4f);
-        bouncePaint.setPathEffect(new DashPathEffect(new float[]{12f, 10f}, 0));
+        bouncePaint.setStrokeWidth(3f);
 
-        ghostPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ghostPaint.setColor(Color.parseColor("#9900E676"));
-        ghostPaint.setStyle(Paint.Style.STROKE);
-        ghostPaint.setStrokeWidth(3f);
-        ghostPaint.setPathEffect(new DashPathEffect(new float[]{8f, 8f}, 0));
+        ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ringPaint.setColor(Color.parseColor("#E6FFFFFF"));
+        ringPaint.setStyle(Paint.Style.STROKE);
+        ringPaint.setStrokeWidth(3f);
 
-        textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(Color.parseColor("#FF00E676"));
-        textPaint.setTextSize(34f);
-        textPaint.setFakeBoldText(true);
+        redDiscPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        redDiscPaint.setColor(Color.parseColor("#55FF5252"));
+        redDiscPaint.setStyle(Paint.Style.STROKE);
+        redDiscPaint.setStrokeWidth(2.5f);
+
+        darkDiscPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        darkDiscPaint.setColor(Color.parseColor("#5540C4FF"));
+        darkDiscPaint.setStyle(Paint.Style.STROKE);
+        darkDiscPaint.setStrokeWidth(2.5f);
     }
 
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        resetPositions();
-    }
-
-    public void resetPositions() {
-        int w = getWidth();
-        int h = getHeight();
-        if (w <= 0 || h <= 0) return;
-
-        float size = Math.min(w - 80f, h - 80f);
-        left = (w - size) / 2f;
-        top = (h - size) / 2f;
-        right = left + size;
-        bottom = top + size;
-
-        strikerX = left + size * 0.42f;
-        strikerY = top + size * 0.80f;
-
-        coinX = left + size * 0.52f;
-        coinY = top + size * 0.45f;
-
-        aimX = coinX - 15f;
-        aimY = coinY + 20f;
-        invalidate();
+    public void updateVision(ScreenVisionAnalyzer.VisionResult result) {
+        if (result == null) return;
+        this.boardRect = result.boardRect;
+        this.discs = result.discs;
+        this.strikerX = result.strikerX;
+        this.strikerY = result.strikerY;
+        this.aimDx = result.aimDirX;
+        this.aimDy = result.aimDirY;
+        this.strikerRadius = Math.max(16f, boardRect.width() * 0.035f);
+        this.hasVision = true;
+        postInvalidate();
     }
 
     public void cycleBounces() {
         maxBounces = (maxBounces % 4) + 1;
-        invalidate();
+        postInvalidate();
     }
 
     public int getMaxBounces() {
         return maxBounces;
     }
 
-    private static class HitResult {
+    private static class Hit {
         float x, y, t, nx, ny;
+        ScreenVisionAnalyzer.Disc hitDisc;
     }
 
-    private HitResult getWallHit(float ox, float oy, float dx, float dy, float r) {
-        HitResult res = new HitResult();
-        res.t = Float.POSITIVE_INFINITY;
+    private Hit getWallHit(float ox, float oy, float dx, float dy, float r) {
+        Hit h = new Hit();
+        h.t = Float.POSITIVE_INFINITY;
 
         if (dx < 0) {
-            float t = (left + r - ox) / dx;
-            if (t > 0.01f && t < res.t) { res.t = t; res.nx = 1f; res.ny = 0f; }
+            float t = (boardRect.left + r - ox) / dx;
+            if (t > 0.01f && t < h.t) { h.t = t; h.nx = 1f; h.ny = 0f; }
         }
         if (dx > 0) {
-            float t = (right - r - ox) / dx;
-            if (t > 0.01f && t < res.t) { res.t = t; res.nx = -1f; res.ny = 0f; }
+            float t = (boardRect.right - r - ox) / dx;
+            if (t > 0.01f && t < h.t) { h.t = t; h.nx = -1f; h.ny = 0f; }
         }
         if (dy < 0) {
-            float t = (top + r - oy) / dy;
-            if (t > 0.01f && t < res.t) { res.t = t; res.nx = 0f; res.ny = 1f; }
+            float t = (boardRect.top + r - oy) / dy;
+            if (t > 0.01f && t < h.t) { h.t = t; h.nx = 0f; h.ny = 1f; }
         }
         if (dy > 0) {
-            float t = (bottom - r - oy) / dy;
-            if (t > 0.01f && t < res.t) { res.t = t; res.nx = 0f; res.ny = -1f; }
+            float t = (boardRect.bottom - r - oy) / dy;
+            if (t > 0.01f && t < h.t) { h.t = t; h.nx = 0f; h.ny = -1f; }
         }
 
-        if (Float.isInfinite(res.t)) res.t = 1000f;
-        res.x = ox + dx * res.t;
-        res.y = oy + dy * res.t;
-        return res;
+        if (Float.isInfinite(h.t)) h.t = 900f;
+        h.x = ox + dx * h.t;
+        h.y = oy + dy * h.t;
+        return h;
     }
 
-    private HitResult getCircleHit(float ox, float oy, float dx, float dy, float cx, float cy, float combR) {
-        float fx = ox - cx;
-        float fy = oy - cy;
-        float b = 2f * (fx * dx + fy * dy);
-        float c = (fx * fx + fy * fy) - combR * combR;
-        float disc = b * b - 4f * c;
-        if (disc < 0) return null;
+    private Hit getDiscHit(float ox, float oy, float dx, float dy, float r) {
+        Hit best = null;
+        for (ScreenVisionAnalyzer.Disc d : discs) {
+            float combR = r + d.r;
+            float fx = ox - d.x;
+            float fy = oy - d.y;
+            float b = 2f * (fx * dx + fy * dy);
+            float c = (fx * fx + fy * fy) - combR * combR;
+            float disc = b * b - 4f * c;
+            if (disc < 0) continue;
 
-        float t = (-b - (float) Math.sqrt(disc)) / 2f;
-        if (t <= 0.01f) return null;
-
-        HitResult res = new HitResult();
-        res.t = t;
-        res.x = ox + dx * t;
-        res.y = oy + dy * t;
-        return res;
+            float t = (-b - (float) Math.sqrt(disc)) / 2f;
+            if (t > 2f && (best == null || t < best.t)) {
+                best = new Hit();
+                best.t = t;
+                best.x = ox + dx * t;
+                best.y = oy + dy * t;
+                best.hitDisc = d;
+            }
+        }
+        return best;
     }
 
-    private void drawBounces(Canvas canvas, float sx, float sy, float dx, float dy, float r, Paint paint) {
+    private void drawWallBounces(Canvas canvas, float sx, float sy, float dx, float dy, float r) {
         float cx = sx, cy = sy, cdx = dx, cdy = dy;
         for (int i = 0; i <= maxBounces; i++) {
-            HitResult hit = getWallHit(cx, cy, cdx, cdy, r);
-            canvas.drawLine(cx, cy, hit.x, hit.y, paint);
-            canvas.drawCircle(hit.x, hit.y, 7f, handlePaint);
+            Hit wall = getWallHit(cx, cy, cdx, cdy, r);
+            canvas.drawLine(cx, cy, wall.x, wall.y, i == 0 ? linePaint : bouncePaint);
+            canvas.drawCircle(wall.x, wall.y, 7f, ringPaint);
 
-            float dot = cdx * hit.nx + cdy * hit.ny;
-            cdx = cdx - 2f * dot * hit.nx;
-            cdy = cdy - 2f * dot * hit.ny;
-            cx = hit.x;
-            cy = hit.y;
+            float dot = cdx * wall.nx + cdy * wall.ny;
+            cdx = cdx - 2f * dot * wall.nx;
+            cdy = cdy - 2f * dot * wall.ny;
+            cx = wall.x;
+            cy = wall.y;
         }
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (!hasVision) return;
 
-        // رسم الإطار والجيوب الأربعة
-        canvas.drawRect(left, top, right, bottom, boardPaint);
-        canvas.drawCircle(left, top, 24f, pocketPaint);
-        canvas.drawCircle(right, top, 24f, pocketPaint);
-        canvas.drawCircle(left, bottom, 24f, pocketPaint);
-        canvas.drawCircle(right, bottom, 24f, pocketPaint);
+        canvas.drawRect(boardRect, boardPaint);
 
-        // مقابض تحريك الإطار
-        canvas.drawCircle(left, top, 14f, handlePaint);
-        canvas.drawCircle(right, bottom, 14f, handlePaint);
+        for (ScreenVisionAnalyzer.Disc d : discs) {
+            canvas.drawCircle(d.x, d.y, d.r, d.type == 1 ? redDiscPaint : darkDiscPaint);
+        }
 
-        // حساب متجه التصويب
-        float dx = aimX - strikerX;
-        float dy = aimY - strikerY;
-        float len = (float) Math.hypot(dx, dy);
+        float len = (float) Math.hypot(aimDx, aimDy);
+        if (len > 0.01f) {
+            float dx = aimDx / len;
+            float dy = aimDy / len;
 
-        if (len > 1f) {
-            dx /= len;
-            dy /= len;
+            Hit discHit = getDiscHit(strikerX, strikerY, dx, dy, strikerRadius);
+            Hit wallHit = getWallHit(strikerX, strikerY, dx, dy, strikerRadius);
 
-            int deg = Math.round((float) (Math.atan2(-dy, dx) * 180.0 / Math.PI));
-            canvas.drawText("الزاوية: " + deg + "°", left + 12f, top - 14f, textPaint);
+            if (discHit != null && discHit.t < wallHit.t) {
+                canvas.drawLine(strikerX, strikerY, discHit.x, discHit.y, linePaint);
+                canvas.drawCircle(discHit.x, discHit.y, strikerRadius * 0.85f, ringPaint);
 
-            HitResult coinHit = getCircleHit(strikerX, strikerY, dx, dy, coinX, coinY, strikerRadius + coinRadius);
-            HitResult wallHit = getWallHit(strikerX, strikerY, dx, dy, strikerRadius);
-
-            if (coinHit != null && coinHit.t < wallHit.t) {
-                canvas.drawLine(strikerX, strikerY, coinHit.x, coinHit.y, strikerPaint);
-                canvas.drawCircle(coinHit.x, coinHit.y, strikerRadius, ghostPaint);
-
-                float cDx = coinX - coinHit.x;
-                float cDy = coinY - coinHit.y;
+                float cDx = discHit.hitDisc.x - discHit.x;
+                float cDy = discHit.hitDisc.y - discHit.y;
                 float cLen = (float) Math.hypot(cDx, cDy);
                 if (cLen > 0.01f) {
-                    cDx /= cLen;
-                    cDy /= cLen;
-                    drawBounces(canvas, coinX, coinY, cDx, cDy, coinRadius, bouncePaint);
+                    drawWallBounces(canvas, discHit.hitDisc.x, discHit.hitDisc.y, cDx / cLen, cDy / cLen, discHit.hitDisc.r);
                 }
             } else {
-                drawBounces(canvas, strikerX, strikerY, dx, dy, strikerRadius, bouncePaint);
+                drawWallBounces(canvas, strikerX, strikerY, dx, dy, strikerRadius);
             }
         }
-
-        // رسم المضرب والهدف ومقبض التوجيه
-        canvas.drawCircle(strikerX, strikerY, strikerRadius, strikerPaint);
-        canvas.drawCircle(coinX, coinY, coinRadius, coinPaint);
-        canvas.drawCircle(aimX, aimY, aimRadius, aimPaint);
-    }
-
-    @Override
-    public boolean onTouchEvent(MotionEvent event) {
-        float x = event.getX();
-        float y = event.getY();
-
-        switch (event.getAction()) {
-            case MotionEvent.ACTION_DOWN:
-                if (Math.hypot(x - aimX, y - aimY) <= 45f) {
-                    activeDrag = "aim";
-                    return true;
-                } else if (Math.hypot(x - coinX, y - coinY) <= 45f) {
-                    activeDrag = "coin";
-                    return true;
-                } else if (Math.hypot(x - strikerX, y - strikerY) <= 45f) {
-                    activeDrag = "striker";
-                    return true;
-                } else if (Math.hypot(x - left, y - top) <= 40f) {
-                    activeDrag = "topLeft";
-                    return true;
-                } else if (Math.hypot(x - right, y - bottom) <= 40f) {
-                    activeDrag = "bottomRight";
-                    return true;
-                }
-                return false;
-
-            case MotionEvent.ACTION_MOVE:
-                if (activeDrag == null) return false;
-                if ("aim".equals(activeDrag)) {
-                    aimX = x;
-                    aimY = y;
-                } else if ("coin".equals(activeDrag)) {
-                    coinX = x;
-                    coinY = y;
-                } else if ("striker".equals(activeDrag)) {
-                    float ddx = x - strikerX;
-                    float ddy = y - strikerY;
-                    strikerX = x;
-                    strikerY = y;
-                    aimX += ddx;
-                    aimY += ddy;
-                } else if ("topLeft".equals(activeDrag)) {
-                    left = Math.min(x, right - 140f);
-                    top = Math.min(y, bottom - 140f);
-                } else if ("bottomRight".equals(activeDrag)) {
-                    right = Math.max(x, left + 140f);
-                    bottom = Math.max(y, top + 140f);
-                }
-                invalidate();
-                return true;
-
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                activeDrag = null;
-                return true;
-        }
-        return false;
     }
 }
