@@ -1,38 +1,641 @@
-<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#101820"><title>Carrom Aim Pro</title>
-<style>
-:root{--bg:#101820;--panel:#192630;--panel2:#223440;--ink:#f3f6f7;--muted:#a9bac4;--gold:#e8bd68;--cyan:#62d9e8;--green:#71dfaa;--red:#ff7777}*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0d151c,#172630);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}header{padding:14px 16px 8px;max-width:1100px;margin:auto}h1{font-size:21px;margin:0 0 4px}header p{margin:0;color:var(--muted);font-size:12px;line-height:1.6}main{max-width:1100px;margin:auto;padding:8px 12px 24px;display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px}.stage,.panel{background:var(--panel);border:1px solid #304451;border-radius:16px;box-shadow:0 12px 30px #0004}.stage{padding:10px;min-width:0}.canvas-wrap{width:100%;touch-action:none}canvas{display:block;width:100%;height:auto;border-radius:10px;touch-action:none}.hint{font-size:12px;color:var(--muted);padding:8px 3px 1px}.panel{padding:13px;display:flex;flex-direction:column;gap:12px}.section-title{font-size:13px;font-weight:750;color:#e8d2a4;margin-bottom:7px}.tools{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}button,select{border:1px solid #3c5361;background:var(--panel2);color:var(--ink);padding:10px 9px;border-radius:10px;font:inherit;font-size:13px;cursor:pointer}button.active{border-color:var(--gold);background:#51432b;color:#ffe4a8}button.danger{border-color:#74434a;color:#ffb1b1}select{width:100%}.row{display:flex;gap:7px}.row>*{flex:1}.stat{background:#12202a;border:1px solid #2d414e;border-radius:10px;padding:9px}.stat small{display:block;color:var(--muted);font-size:11px}.stat strong{font-size:16px;display:block;margin-top:3px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:7px}.note{font-size:11px;line-height:1.65;color:var(--muted)}.legend{display:flex;flex-wrap:wrap;gap:9px;font-size:11px;color:var(--muted)}.dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-left:4px}footer{max-width:1100px;margin:auto;padding:0 14px 18px;color:#8fa2ad;font-size:11px;line-height:1.7}@media(max-width:760px){main{grid-template-columns:1fr;padding:6px 8px 18px}.panel{display:grid;grid-template-columns:1fr 1fr;gap:10px}.panel .full{grid-column:1/-1}header{padding:12px 12px 6px}}@media(max-width:390px){.panel{grid-template-columns:1fr}.panel .full{grid-column:auto}}
-</style></head><body>
-<header><h1>Carrom Aim Pro</h1><p>مساعد تصويب تفاعلي: حرّك القطع بإصبعك، اختر الحفرة، وشاهد مسار المضرب والقرص مع فحص العوائق والارتداد.</p></header>
-<main><section class="stage"><div class="canvas-wrap"><canvas id="board" width="900" height="900"></canvas></div><div class="hint">اسحب المضرب أو القرص أو الحفرة لتغيير مواضعها. اسحب أي قرص آخر لإضافة عائق إلى الحساب.</div><div class="legend"><span><i class="dot" style="background:#62d9e8"></i>مسار المضرب</span><span><i class="dot" style="background:#71dfaa"></i>مسار القرص</span><span><i class="dot" style="background:#ff7777"></i>مسار محجوب</span><span><i class="dot" style="background:#e8bd68"></i>نقطة التصادم</span></div></section>
-<aside class="panel"><div class="full"><div class="section-title">أداة التحديد</div><div class="tools"><button id="selectStriker" class="active">تحريك المضرب</button><button id="selectCoin">تحريك القرص</button><button id="selectPocket">اختيار الحفرة</button><button id="addObstacle">إضافة عائق</button></div></div>
-<div><div class="section-title">نوع المسار</div><select id="shotMode"><option value="direct">مباشر</option><option value="bank">ارتداد عن حافة</option><option value="best">الأفضل تلقائياً</option></select></div><div><div class="section-title">الحفرة المستهدفة</div><select id="pocketSelect"><option value="0">أعلى اليمين</option><option value="1">أعلى اليسار</option><option value="2">أسفل اليمين</option><option value="3">أسفل اليسار</option></select></div>
-<div class="full"><div class="section-title">القياسات</div><div class="stats"><div class="stat"><small>زاوية المضرب</small><strong id="angle">—</strong></div><div class="stat"><small>نوع الضربة</small><strong id="type">—</strong></div><div class="stat"><small>مسافة المضرب</small><strong id="strikerDist">—</strong></div><div class="stat"><small>حالة المسار</small><strong id="status">—</strong></div></div></div>
-<div class="full"><div class="section-title">إعدادات القطع</div><label class="note">نصف قطر المضرب <span id="srLabel">25</span></label><input id="sr" type="range" min="14" max="34" value="25" style="width:100%"><label class="note">نصف قطر القرص <span id="crLabel">19</span></label><input id="cr" type="range" min="12" max="29" value="19" style="width:100%"></div>
-<div class="full row"><button id="reset">إعادة ضبط اللوح</button><button id="clearObstacles" class="danger">حذف العوائق</button></div><div class="full note">ملاحظة: النموذج هندسي مثالي ثنائي الأبعاد. لا يحاكي دوران القرص أو اختلاف الاحتكاك أو قوة الضربة أو تفاصيل فيزياء اللعبة. فحص العوائق تقريبي ويعتمد على مراكز الأقراص وأنصاف أقطارها.</div></aside></main><footer>يعمل محلياً داخل المتصفح ولا يحتاج إنترنت أو مكتبات خارجية. يمكن حفظ هذا الملف وفتحه على هاتف Android 10 باستخدام متصفح حديث.</footer>
-<script>
-(()=>{'use strict';
-const canvas=document.getElementById('board'),ctx=canvas.getContext('2d'),W=900,H=900,inset=105,L=inset,T=inset,R=W-inset,B=H-inset;
-let sr=25,cr=19,active='striker',mode='direct',pi=0,drag=null,obstacles=[];let striker={x:450,y:760},coin={x:450,y:450};
-const pockets=[{x:R-9,y:T-9},{x:L+9,y:T-9},{x:R-9,y:B-9},{x:L+9,y:B-9}],$=id=>document.getElementById(id);
-const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y}),add=(a,b)=>({x:a.x+b.x,y:a.y+b.y}),mul=(a,k)=>({x:a.x*k,y:a.y*k}),dot=(a,b)=>a.x*b.x+a.y*b.y,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),norm=v=>{let n=Math.hypot(v.x,v.y);return n<1e-8?null:{x:v.x/n,y:v.y/n}};
-function blocked(a,b){let v=sub(b,a),vv=dot(v,v);for(const o of obstacles){let t=vv?Math.max(0,Math.min(1,dot(sub(o,a),v)/vv)):0;if(dist(add(a,mul(v,t)),o)<cr+2)return true;}return false;}
-function rayWall(c,v){let dx=v.x-c.x,dy=v.y-c.y,ts=[];if(dx>0)ts.push((R-cr-c.x)/dx);if(dx<0)ts.push((L+cr-c.x)/dx);if(dy>0)ts.push((B-cr-c.y)/dy);if(dy<0)ts.push((T+cr-c.y)/dy);let t=Math.min(...ts.filter(x=>x>1e-7));return Number.isFinite(t)?{x:c.x+dx*t,y:c.y+dy*t}:null;}
-function direct(){let d=norm(sub(pockets[pi],coin));if(!d)return null;let ghost=sub(coin,mul(d,sr+cr)),inside=ghost.x>=L+sr&&ghost.x<=R-sr&&ghost.y>=T+sr&&ghost.y<=B-sr;return{dir:d,ghost,clear:inside&&!blocked(striker,ghost)&&!blocked(coin,pockets[pi]),score:dist(striker,ghost)+dist(coin,pockets[pi]),wall:null};}
-function banks(){let p=pockets[pi],mirrors=[{x:2*(L+cr)-p.x,y:p.y,wall:'اليسرى'},{x:2*(R-cr)-p.x,y:p.y,wall:'اليمنى'},{x:p.x,y:2*(T+cr)-p.y,wall:'العليا'},{x:p.x,y:2*(B-cr)-p.y,wall:'السفلى'}],out=[];for(let m of mirrors){let d=norm(sub(m,coin));if(!d)continue;let bounce=rayWall(coin,m);if(!bounce)continue;let ghost=sub(coin,mul(d,sr+cr));if(ghost.x<L+sr||ghost.x>R-sr||ghost.y<T+sr||ghost.y>B-sr)continue;let clear=!blocked(striker,ghost)&&!blocked(coin,bounce)&&!blocked(bounce,p);out.push({dir:d,ghost,bounce,clear,wall:m.wall,score:dist(striker,ghost)+dist(coin,bounce)+dist(bounce,p)});}return out.sort((a,b)=>a.score-b.score);}
-function calc(){let d=direct(),bs=banks(),c=null;if(mode==='direct')c=d;else if(mode==='bank')c=bs[0]||null;else c=[d,...bs].filter(Boolean).sort((a,b)=>(a.clear?0:1e6)+a.score-(b.clear?0:1e6)-b.score)[0]||null;return c;}
-function line(a,b,color,w=4,dash=[]){ctx.save();ctx.strokeStyle=color;ctx.lineWidth=w;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.restore();}
-function circ(p,r,fill,stroke='#18242b',lw=4){ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();ctx.lineWidth=lw;ctx.strokeStyle=stroke;ctx.stroke();}
-function stats(c){if(!c){$('angle').textContent='—';$('type').textContent='غير متاح';$('strikerDist').textContent='—';$('status').textContent='—';return;}$('angle').textContent=(Math.atan2(c.ghost.y-striker.y,c.ghost.x-striker.x)*180/Math.PI).toFixed(1)+'°';$('type').textContent=c.bounce?'ارتداد '+c.wall:'مباشر';$('strikerDist').textContent=dist(striker,c.ghost).toFixed(0)+' px';$('status').textContent=c.clear?'المسار مفتوح':'تحقق من العوائق';$('status').style.color=c.clear?'#71dfaa':'#ff7777';}
-function draw(){ctx.clearRect(0,0,W,H);let g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#d7ad70');g.addColorStop(1,'#a87542');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);ctx.fillStyle='#f0d7a8';ctx.fillRect(L,T,R-L,B-T);ctx.strokeStyle='#70472c';ctx.lineWidth=13;ctx.strokeRect(L,T,R-L,B-T);ctx.strokeStyle='#a9784b';ctx.lineWidth=3;ctx.strokeRect(L+20,T+20,R-L-40,B-T-40);ctx.beginPath();ctx.arc(450,450,86,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.arc(450,450,13,0,Math.PI*2);ctx.stroke();for(let y of [T+92,B-92]){ctx.beginPath();ctx.moveTo(L+80,y);ctx.lineTo(R-80,y);ctx.stroke();ctx.beginPath();ctx.arc(450,y,52,0,Math.PI*2);ctx.stroke();}
- pockets.forEach((p,i)=>{circ(p,34,'#182127','#69492d',8);circ(p,24,'#05090c','#05090c',1);if(i===pi){ctx.strokeStyle='#e8bd68';ctx.lineWidth=5;ctx.beginPath();ctx.arc(p.x,p.y,42,0,Math.PI*2);ctx.stroke();}});
- let c=calc();if(c){let color=c.clear?'#71dfaa':'#ff7777';line(striker,c.ghost,'#62d9e8',5,[13,8]);line(c.ghost,coin,'#e8bd68',3,[5,6]);if(c.bounce){line(coin,c.bounce,color,5);line(c.bounce,pockets[pi],color,5,[10,7]);circ(c.bounce,10,'#fff0a8','#9c7130',3);}else line(coin,pockets[pi],color,5);circ(c.ghost,sr,'rgba(232,189,104,.20)','#d09b3e',3);let end=add(coin,mul(c.dir,90)),a=Math.atan2(c.dir.y,c.dir.x);line(coin,end,color,2);ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(end.x,end.y);ctx.lineTo(end.x-17*Math.cos(a-.45),end.y-17*Math.sin(a-.45));ctx.lineTo(end.x-17*Math.cos(a+.45),end.y-17*Math.sin(a+.45));ctx.closePath();ctx.fill();}
- obstacles.forEach((o,i)=>{circ(o,cr,'#3b4650','#f2e7d4',3);ctx.fillStyle='#fff';ctx.font='15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i+1),o.x,o.y);});circ(coin,cr,'#cf4e4e','#6e2020',4);circ(coin,cr*.42,'#e6a1a1','#8b3636',2);circ(striker,sr,'#263b4b','#d5e0e5',4);circ(striker,sr*.5,'#91a7b3','#e5eff3',2);ctx.fillStyle='#26313a';ctx.font='bold 17px system-ui';ctx.textAlign='center';ctx.fillText('COIN',coin.x,coin.y-cr-13);ctx.fillText('STRIKER',striker.x,striker.y-sr-13);stats(c);}
-function setActive(a){active=a;let ids={striker:'selectStriker',coin:'selectCoin',pocket:'selectPocket',add:'addObstacle'};Object.values(ids).forEach(id=>$(id).classList.remove('active'));$(ids[a]).classList.add('active');}
-function point(e){let r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}function inside(p,r){return dist(p,r.p||r)<=r.rad;}
-canvas.addEventListener('pointerdown',e=>{let p=point(e),f=null;if(active==='pocket'){let i=pockets.findIndex(q=>dist(p,q)<45);if(i>=0){pi=i;$('pocketSelect').value=''+i;draw();}return;}if(active==='striker'&&dist(p,striker)<sr+24)f={kind:'striker'};else if(active==='coin'&&dist(p,coin)<cr+24)f={kind:'coin'};else if(active==='add'){obstacles.push(p);f={kind:'obstacle',i:obstacles.length-1};}else{let i=obstacles.findIndex(o=>dist(p,o)<cr+22);if(i>=0)f={kind:'obstacle',i};else if(dist(p,striker)<sr+24)f={kind:'striker'};else if(dist(p,coin)<cr+24)f={kind:'coin'};}if(f){drag=f;canvas.setPointerCapture(e.pointerId);move(point(e));draw();}});
-canvas.addEventListener('pointermove',e=>{if(drag){move(point(e));draw();}});canvas.addEventListener('pointerup',()=>drag=null);canvas.addEventListener('pointercancel',()=>drag=null);
-function move(p){let clamp=(v,a,b)=>Math.max(a,Math.min(b,v));p={x:clamp(p.x,L+sr,R-sr),y:clamp(p.y,T+sr,B-sr)};if(drag.kind==='striker')striker=p;if(drag.kind==='coin')coin={x:clamp(p.x,L+cr,R-cr),y:clamp(p.y,T+cr,B-cr)};if(drag.kind==='obstacle')obstacles[drag.i]={x:clamp(p.x,L+cr,R-cr),y:clamp(p.y,T+cr,B-cr)};}
-$('selectStriker').onclick=()=>setActive('striker');$('selectCoin').onclick=()=>setActive('coin');$('selectPocket').onclick=()=>setActive('pocket');$('addObstacle').onclick=()=>setActive('add');$('shotMode').onchange=e=>{mode=e.target.value;draw();};$('pocketSelect').onchange=e=>{pi=+e.target.value;draw();};$('sr').oninput=e=>{sr=+e.target.value;$('srLabel').textContent=sr;draw();};$('cr').oninput=e=>{cr=+e.target.value;$('crLabel').textContent=cr;draw();};$('clearObstacles').onclick=()=>{obstacles=[];draw();};$('reset').onclick=()=>{striker={x:450,y:760};coin={x:450,y:450};obstacles=[];pi=0;mode='direct';$('pocketSelect').value='0';$('shotMode').value='direct';setActive('striker');draw();};draw();
-})();
-</script></body></html>
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>أداة مساعدة تصويب الكيرم - Carrom Aim Helper</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #121212;
+      color: #ffffff;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    #toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 10px;
+      background: #1e1e1e;
+      border-bottom: 1px solid #333;
+      justify-content: center;
+      align-items: center;
+      z-index: 10;
+    }
+    button, label.btn {
+      background: #2b2b2b;
+      color: #fff;
+      border: 1px solid #444;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    button:active, label.btn:active {
+      transform: scale(0.96);
+    }
+    button.active {
+      background: #00bcd4;
+      color: #000;
+      border-color: #00bcd4;
+    }
+    button.warn {
+      border-color: #ff5252;
+      color: #ff8a80;
+    }
+    #info-bar {
+      background: #181818;
+      text-align: center;
+      font-size: 12px;
+      color: #ccc;
+      padding: 5px 8px;
+      border-bottom: 1px solid #2a2a2a;
+    }
+    #canvas-container {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    input[type="file"] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="toolbar">
+    <button id="btn-aim" class="active" onclick="setMode('AIM')">🎯 تصويب (AIM)</button>
+    <button id="btn-cal" onclick="setMode('CALIBRATE')">📐 معايرة (CAL)</button>
+    <button id="btn-play" onclick="setMode('PLAY')">👁️ معاينة (PLAY)</button>
+    <button id="btn-bank" class="active" onclick="toggleBank()">🔄 ارتداد: مفعّل</button>
+    <label class="btn">
+      🖼️ صورة خلفية
+      <input type="file" id="bg-upload" accept="image/*" />
+    </label>
+    <button class="warn" onclick="resetAll()">↺ تصفير</button>
+  </div>
+
+  <div id="info-bar">
+    اسحب النقاط: <span style="color:#00e676">الأخضر (الضارب)</span> |
+    <span style="color:#ff5252">الأحمر (الهدف)</span> |
+    <span style="color:#ffd740">الأصفر (الجيب)</span>
+  </div>
+
+  <div id="canvas-container">
+    <canvas id="overlayCanvas"></canvas>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("overlayCanvas");
+    const ctx = canvas.getContext("2d");
+    const infoBar = document.getElementById("info-bar");
+
+    // الثوابت الهندسية (مطابقة للكود الخاص بك)
+    const DEFAULT_CONTACT_RATIO = 0.049;
+    const MIN_CONTACT_RATIO = 0.02;
+    const MAX_CONTACT_RATIO = 0.12;
+    const STRIKER_SHARE = 0.56;
+    const STORAGE_KEY = "carrom_aim_web_v1";
+
+    // الحالة
+    let mode = "AIM"; // AIM | CALIBRATE | PLAY
+    let showBankShot = true;
+    let bgImage = null;
+
+    let contactRatio = DEFAULT_CONTACT_RATIO;
+    let boardReady = false;
+    let pointsReady = false;
+
+    // النقاط
+    const striker = { x: 0, y: 0 };
+    const target = { x: 0, y: 0 };
+    const pocket = { x: 0, y: 0 };
+    const boardTL = { x: 0, y: 0 };
+    const boardBR = { x: 0, y: 0 };
+    const sizeHandle = { x: 0, y: 0 };
+    const board = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+
+    // السحب
+    let activePoint = null;
+    let grabDx = 0;
+    let grabDy = 0;
+
+    // تحميل المعايرة المحفوظة إن وجدت
+    function loadSavedCalibration(w, h) {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        boardTL.x = data.l * w;
+        boardTL.y = data.t * h;
+        boardBR.x = data.r * w;
+        boardBR.y = data.b * h;
+        contactRatio = Math.min(MAX_CONTACT_RATIO, Math.max(MIN_CONTACT_RATIO, data.c || DEFAULT_CONTACT_RATIO));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function saveCalibration() {
+      if (canvas.width <= 0 || canvas.height <= 0) return;
+      const data = {
+        l: board.left / canvas.width,
+        t: board.top / canvas.height,
+        r: board.right / canvas.width,
+        b: board.bottom / canvas.height,
+        c: contactRatio
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    function syncBoard() {
+      board.left = Math.min(boardTL.x, boardBR.x);
+      board.top = Math.min(boardTL.y, boardBR.y);
+      board.right = Math.max(boardTL.x, boardBR.x);
+      board.bottom = Math.max(boardTL.y, boardBR.y);
+      board.width = board.right - board.left;
+      board.height = board.bottom - board.top;
+    }
+
+    function contact() {
+      return board.width * contactRatio;
+    }
+    function strikerR() {
+      return contact() * STRIKER_SHARE;
+    }
+    function pieceR() {
+      return contact() - strikerR();
+    }
+    function placeSizeHandle() {
+      sizeHandle.x = striker.x + strikerR();
+      sizeHandle.y = striker.y;
+    }
+
+    function initLayout() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+
+      const w = canvas.width;
+      const h = canvas.height;
+      if (w <= 0 || h <= 0) return;
+
+      if (!boardReady) {
+        if (!loadSavedCalibration(w, h)) {
+          const side = Math.min(w * 0.85, h * 0.85);
+          const cx = w / 2;
+          const cy = h / 2;
+          boardTL.x = cx - side / 2;
+          boardTL.y = cy - side / 2;
+          boardBR.x = cx + side / 2;
+          boardBR.y = cy + side / 2;
+        }
+        syncBoard();
+        boardReady = true;
+      }
+
+      if (!pointsReady) {
+        const bw = board.width;
+        striker.x = board.left + bw / 2;
+        striker.y = board.bottom - bw * 0.11;
+        target.x = board.left + bw / 2;
+        target.y = board.top + board.height / 2;
+        pocket.x = board.left + bw * 0.055;
+        pocket.y = board.top + bw * 0.055;
+        pointsReady = true;
+      }
+      placeSizeHandle();
+      draw();
+    }
+
+    window.addEventListener("resize", () => {
+      boardReady = false;
+      initLayout();
+    });
+
+    // التحكم بالأوضاع
+    function setMode(newMode) {
+      mode = newMode;
+      activePoint = null;
+      document.getElementById("btn-aim").classList.toggle("active", mode === "AIM");
+      document.getElementById("btn-cal").classList.toggle("active", mode === "CALIBRATE");
+      document.getElementById("btn-play").classList.toggle("active", mode === "PLAY");
+
+      if (mode === "CALIBRATE") {
+        placeSizeHandle();
+        infoBar.innerHTML = 'اسحب <span style="color:#fff">الزاويتين البيضاوين</span> على حدود اللوح، وضع <span style="color:#00e676">الأخضر</span> على الضارب واسحب <span style="color:#00e5ff">الأزرق</span> لضبط حجمه.';
+      } else if (mode === "AIM") {
+        infoBar.innerHTML = 'اسحب النقاط: <span style="color:#00e676">الأخضر (الضارب)</span> | <span style="color:#ff5252">الأحمر (الهدف)</span> | <span style="color:#ffd740">الأصفر (الجيب)</span>';
+      } else {
+        infoBar.innerHTML = 'وضع المعاينة الصافي (بدون هالات السحب).';
+      }
+      draw();
+    }
+
+    function toggleBank() {
+      showBankShot = !showBankShot;
+      const btn = document.getElementById("btn-bank");
+      btn.textContent = showBankShot ? "🔄 ارتداد: مفعّل" : "🔄 ارتداد: معطّل";
+      btn.classList.toggle("active", showBankShot);
+      draw();
+    }
+
+    function resetAll() {
+      localStorage.removeItem(STORAGE_KEY);
+      contactRatio = DEFAULT_CONTACT_RATIO;
+      boardReady = false;
+      pointsReady = false;
+      initLayout();
+    }
+
+    // رفع صورة خلفية (لقطة شاشة للعبة)
+    document.getElementById("bg-upload").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          bgImage = img;
+          draw();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // الحسابات الهندسية
+    function distToSegment(px, py, ax, ay, bx, by) {
+      const abx = bx - ax;
+      const aby = by - ay;
+      const len2 = abx * abx + aby * aby;
+      if (len2 < 0.001) return Math.hypot(px - ax, py - ay);
+      const t = Math.min(1, Math.max(0, ((px - ax) * abx + (py - ay) * aby) / len2));
+      return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+    }
+
+    function getAngleColor(deg) {
+      if (deg <= 60) return "#00e676";      // أخضر (مريحة)
+      if (deg <= 80) return "#ffa726";      // برتقالي (صعبة)
+      return "#ff5252";                     // أحمر (مستحيلة)
+    }
+
+    // رسم اللوح الافتراضي في حال عدم رفع صورة
+    function drawDefaultBoard() {
+      const pad = board.width * 0.045;
+      // الإطار الخشبي الخارجي
+      ctx.fillStyle = "#3e2723";
+      ctx.fillRect(board.left - pad, board.top - pad, board.width + pad * 2, board.height + pad * 2);
+
+      // أرضية اللوح
+      ctx.fillStyle = "#f5deb3";
+      ctx.fillRect(board.left, board.top, board.width, board.height);
+
+      // الجيوب الأربعة
+      const pr = board.width * 0.048;
+      const offset = pr * 1.15;
+      const pockets = [
+        [board.left + offset, board.top + offset],
+        [board.right - offset, board.top + offset],
+        [board.left + offset, board.bottom - offset],
+        [board.right - offset, board.bottom - offset]
+      ];
+      ctx.fillStyle = "#111";
+      pockets.forEach(([px, py]) => {
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // دائرة المنتصف
+      const cx = board.left + board.width / 2;
+      const cy = board.top + board.height / 2;
+      ctx.strokeStyle = "#b71c1c";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, board.width * 0.13, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, board.width * 0.03, 0, Math.PI * 2);
+      ctx.fillStyle = "#b71c1c";
+      ctx.fill();
+    }
+
+    // الرسم الرئيسي
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // رسم الخلفية (صورة مرفوعة أو لوح كيرم افتراضي)
+      if (bgImage) {
+        const scale = Math.min(canvas.width / bgImage.width, canvas.height / bgImage.height);
+        const iw = bgImage.width * scale;
+        const ih = bgImage.height * scale;
+        const ix = (canvas.width - iw) / 2;
+        const iy = (canvas.height - ih) / 2;
+        ctx.drawImage(bgImage, ix, iy, iw, ih);
+      } else {
+        drawDefaultBoard();
+      }
+
+      // إطار اللوح
+      if (mode !== "PLAY") {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+        ctx.lineWidth = mode === "CALIBRATE" ? 3 : 1.5;
+        ctx.strokeRect(board.left, board.top, board.width, board.height);
+        ctx.restore();
+      }
+
+      // حساب ورسم خطوط التصويب والارتداد
+      if (mode !== "CALIBRATE") {
+        const vx = pocket.x - target.x;
+        const vy = pocket.y - target.y;
+        const d = Math.hypot(vx, vy);
+
+        if (d >= 1) {
+          const dirX = vx / d;
+          const dirY = vy / d;
+          const c = contact();
+          const ghost = {
+            x: target.x - dirX * c,
+            y: target.y - dirY * c
+          };
+
+          const ix = ghost.x - striker.x;
+          const iy = ghost.y - striker.y;
+          const il = Math.hypot(ix, iy);
+          let cutDeg = 0;
+          if (il >= 1) {
+            const cos = Math.min(1, Math.max(-1, (ix * dirX + iy * dirY) / il));
+            cutDeg = (Math.acos(cos) * 180) / Math.PI;
+          }
+
+          const col = getAngleColor(cutDeg);
+          const sr = strikerR();
+          const pr = pieceR();
+
+          // 1. مسار القطعة الهدف -> الجيب (مع امتداد بسيط)
+          ctx.save();
+          ctx.strokeStyle = "#00ffff";
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(target.x, target.y);
+          ctx.lineTo(pocket.x + dirX * 20, pocket.y + dirY * 20);
+          ctx.stroke();
+          ctx.restore();
+
+          // 2. مسار الضارب -> نقطة التلامس (Ghost Ball)
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(striker.x, striker.y);
+          ctx.lineTo(ghost.x, ghost.y);
+          ctx.stroke();
+
+          // دائرة الـ Ghost Ball
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(ghost.x, ghost.y, sr, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // حلقة حول القطعة الهدف
+          ctx.strokeStyle = "rgba(255,255,255,0.85)";
+          ctx.beginPath();
+          ctx.arc(target.x, target.y, pr, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // نص زاوية القطع
+          ctx.fillStyle = col;
+          ctx.font = "bold 14px sans-serif";
+          ctx.shadowColor = "black";
+          ctx.shadowBlur = 4;
+          ctx.fillText(`${Math.round(cutDeg)}°`, ghost.x + sr + 6, ghost.y - sr);
+          ctx.restore();
+
+          // 3. مسارات الارتداد عن الجدار (Bank Shots)
+          if (showBankShot) {
+            drawBankShots(ghost, dirX, dirY, c, sr);
+          }
+        }
+      }
+
+      // رسم المقابض حسب الوضع
+      if (mode === "AIM") {
+        drawHandle(striker, "#00e676", strikerR());
+        drawHandle(target, "#ff5252", pieceR());
+        drawHandle(pocket, "#ffd740", pieceR() * 1.5);
+      } else if (mode === "CALIBRATE") {
+        drawHandle(boardTL, "#ffffff", 10);
+        drawHandle(boardBR, "#ffffff", 10);
+        drawHandle(striker, "#00e676", strikerR());
+        drawSizeDot();
+      } else {
+        drawDot(striker, "#00e676");
+        drawDot(target, "#ff5252");
+        drawDot(pocket, "#ffd740");
+      }
+    }
+
+    function drawBankShots(ghost, dirX, dirY, c, inset) {
+      const l = board.left + inset;
+      const r = board.right - inset;
+      const t = board.top + inset;
+      const b = board.bottom - inset;
+      const sx = striker.x, sy = striker.y;
+      const gx = ghost.x, gy = ghost.y;
+
+      if (sx <= l || sx >= r || sy <= t || sy >= b) return;
+      if (gx <= l || gx >= r || gy <= t || gy >= b) return;
+
+      const candidates = [];
+      for (let i = 0; i < 4; i++) {
+        let bx = 0, by = 0;
+        if (i === 0) {
+          const k = (sx - l) / ((sx - l) + (gx - l));
+          bx = l; by = sy + (gy - sy) * k;
+        } else if (i === 1) {
+          const k = (r - sx) / ((r - sx) + (r - gx));
+          bx = r; by = sy + (gy - sy) * k;
+        } else if (i === 2) {
+          const k = (sy - t) / ((sy - t) + (gy - t));
+          bx = sx + (gx - sx) * k; by = t;
+        } else {
+          const k = (b - sy) / ((b - sy) + (b - gy));
+          bx = sx + (gx - sx) * k; by = b;
+        }
+
+        const ix = gx - bx;
+        const iy = gy - by;
+        const il = Math.hypot(ix, iy);
+        if (il < 1) continue;
+        if ((ix * dirX + iy * dirY) / il < 0.17) continue;
+        if (distToSegment(target.x, target.y, sx, sy, bx, by) < c * 0.98) continue;
+
+        const len = Math.hypot(bx - sx, by - sy) + il;
+        candidates.push({ bx, by, len });
+      }
+
+      if (candidates.length === 0) return;
+      candidates.sort((a, b) => a.len - b.len);
+
+      candidates.forEach((cand, idx) => {
+        ctx.save();
+        ctx.strokeStyle = idx === 0 ? "rgba(255, 255, 0, 0.95)" : "rgba(255, 255, 0, 0.28)";
+        ctx.lineWidth = idx === 0 ? 2.2 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(cand.bx, cand.by);
+        ctx.lineTo(gx, gy);
+        ctx.stroke();
+
+        if (idx === 0) {
+          ctx.fillStyle = "#ffff00";
+          ctx.beginPath();
+          ctx.arc(cand.bx, cand.by, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      });
+    }
+
+    function drawHandle(p, color, ringR) {
+      ctx.save();
+      // هالة سحب شفافة
+      ctx.fillStyle = color + "33";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(ringR + 8, 18), 0, Math.PI * 2);
+      ctx.fill();
+
+      // حلقة بحجم القطعة
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(ringR, 5), 0, Math.PI * 2);
+      ctx.stroke();
+
+      // نقطة المركز
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawDot(p, color) {
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawSizeDot() {
+      ctx.save();
+      ctx.fillStyle = "#00e5ff";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sizeHandle.x, sizeHandle.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // أحداث اللمس والماوس (Pointer Events)
+    function getPointerPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      };
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (mode === "PLAY") return;
+      const pos = getPointerPos(e);
+      const handles = mode === "CALIBRATE"
+        ? [boardTL, boardBR, striker, sizeHandle]
+        : [striker, target, pocket];
+
+      let best = null;
+      let bestDist = 32; // نصف قطر التقاط اللمس
+      for (const h of handles) {
+        const d = Math.hypot(pos.x - h.x, pos.y - h.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = h;
+        }
+      }
+
+      if (best) {
+        activePoint = best;
+        grabDx = best.x - pos.x;
+        grabDy = best.y - pos.y;
+        canvas.setPointerCapture(e.pointerId);
+      }
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!activePoint) return;
+      const pos = getPointerPos(e);
+      activePoint.x = Math.min(canvas.width, Math.max(0, pos.x + grabDx));
+      activePoint.y = Math.min(canvas.height, Math.max(0, pos.y + grabDy));
+
+      if (mode === "CALIBRATE") {
+        if (activePoint === sizeHandle) {
+          const r = Math.hypot(sizeHandle.x - striker.x, sizeHandle.y - striker.y);
+          if (board.width > 0) {
+            contactRatio = Math.min(MAX_CONTACT_RATIO, Math.max(MIN_CONTACT_RATIO, (r / STRIKER_SHARE) / board.width));
+          }
+        } else {
+          syncBoard();
+          placeSizeHandle();
+        }
+      }
+      draw();
+    });
+
+    function endPointer(e) {
+      if (activePoint && mode === "CALIBRATE") {
+        saveCalibration();
+      }
+      activePoint = null;
+    }
+
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
+
+    // تشغيل التهيئة
+    initLayout();
+  </script>
+</body>
+</html>
