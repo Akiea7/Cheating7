@@ -39,18 +39,18 @@ public class ScreenVisionAnalyzer {
         }
     }
 
-    private float smoothStrikerX = -1f;
-    private float smoothStrikerY = -1f;
+    private float smoothSx = -1f;
+    private float smoothSy = -1f;
     private float smoothDx = 0f;
     private float smoothDy = -1f;
 
     public VisionResult analyze(Bitmap bitmap, int viewWidth, int viewHeight) {
         int bw = bitmap.getWidth();
         int bh = bitmap.getHeight();
-        int step = Math.max(3, Math.min(bw, bh) / 160);
+        int step = Math.max(3, Math.min(bw, bh) / 150);
 
-        int[] colWoodCount = new int[bw];
-        int[] rowWoodCount = new int[bh];
+        int[] colWood = new int[bw];
+        int[] rowWood = new int[bh];
 
         for (int y = 0; y < bh; y += step) {
             for (int x = 0; x < bw; x += step) {
@@ -60,31 +60,23 @@ public class ScreenVisionAnalyzer {
                 int b = Color.blue(c);
 
                 if (r > 175 && g > 132 && b > 75 && (r - b) > 55 && g < 220) {
-                    for (int dx = 0; dx < step && x + dx < bw; dx++) colWoodCount[x + dx]++;
-                    for (int dy = 0; dy < step && y + dy < bh; dy++) rowWoodCount[y + dy]++;
+                    for (int dx = 0; dx < step && x + dx < bw; dx++) colWood[x + dx]++;
+                    for (int dy = 0; dy < step && y + dy < bh; dy++) rowWood[y + dy]++;
                 }
             }
         }
 
         int maxCol = 1, maxRow = 1;
-        for (int v : colWoodCount) if (v > maxCol) maxCol = v;
-        for (int v : rowWoodCount) if (v > maxRow) maxRow = v;
+        for (int v : colWood) if (v > maxCol) maxCol = v;
+        for (int v : rowWood) if (v > maxRow) maxRow = v;
 
         int leftB = 0, rightB = bw - 1;
-        for (int x = 0; x < bw; x++) {
-            if (colWoodCount[x] > maxCol * 0.42f) { leftB = x; break; }
-        }
-        for (int x = bw - 1; x >= 0; x--) {
-            if (colWoodCount[x] > maxCol * 0.42f) { rightB = x; break; }
-        }
+        for (int x = 0; x < bw; x++) if (colWood[x] > maxCol * 0.42f) { leftB = x; break; }
+        for (int x = bw - 1; x >= 0; x--) if (colWood[x] > maxCol * 0.42f) { rightB = x; break; }
 
         int topB = 0, bottomB = bh - 1;
-        for (int y = 0; y < bh; y++) {
-            if (rowWoodCount[y] > maxRow * 0.42f) { topB = y; break; }
-        }
-        for (int y = bh - 1; y >= 0; y--) {
-            if (rowWoodCount[y] > maxRow * 0.42f) { bottomB = y; break; }
-        }
+        for (int y = 0; y < bh; y++) if (rowWood[y] > maxRow * 0.42f) { topB = y; break; }
+        for (int y = bh - 1; y >= 0; y--) if (rowWood[y] > maxRow * 0.42f) { bottomB = y; break; }
 
         float scaleX = (float) viewWidth / bw;
         float scaleY = (float) viewHeight / bh;
@@ -95,9 +87,8 @@ public class ScreenVisionAnalyzer {
             float t = topB * scaleY;
             float rRect = rightB * scaleX;
             float bRect = bottomB * scaleY;
-            // تقليص طفيف لإبعاد الحواف الخارجية وشريط المضرب السفلي
-            float padX = (rRect - l) * 0.03f;
-            float padY = (bRect - t) * 0.045f;
+            float padX = (rRect - l) * 0.035f;
+            float padY = (bRect - t) * 0.05f;
             boardRect = new RectF(l + padX, t + padY, rRect - padX, bRect - padY);
         } else {
             float size = Math.min(viewWidth - 48f, viewHeight * 0.52f);
@@ -108,15 +99,15 @@ public class ScreenVisionAnalyzer {
 
         List<float[]> redPts = new ArrayList<>();
         List<float[]> darkPts = new ArrayList<>();
-        List<float[]> whitePts = new ArrayList<>();
+        List<float[]> arrowPts = new ArrayList<>(); // السهم البرتقالي/الأصفر للمؤشر
 
-        int startX = Math.max(0, leftB);
-        int endX = Math.min(bw - 1, rightB);
-        int startY = Math.max(0, topB);
-        int endY = Math.min(bh - 1, bottomB);
+        int sx0 = Math.max(0, leftB);
+        int sx1 = Math.min(bw - 1, rightB);
+        int sy0 = Math.max(0, topB);
+        int sy1 = Math.min(bh - 1, bottomB);
 
-        for (int y = startY; y <= endY; y += step) {
-            for (int x = startX; x <= endX; x += step) {
+        for (int y = sy0; y <= sy1; y += step) {
+            for (int x = sx0; x <= sx1; x += step) {
                 int c = bitmap.getPixel(x, y);
                 int r = Color.red(c);
                 int g = Color.green(c);
@@ -126,8 +117,8 @@ public class ScreenVisionAnalyzer {
                     redPts.add(new float[]{x * scaleX, y * scaleY});
                 } else if (r < 75 && g < 75 && b < 85) {
                     darkPts.add(new float[]{x * scaleX, y * scaleY});
-                } else if (r > 232 && g > 232 && b > 232) {
-                    whitePts.add(new float[]{x * scaleX, y * scaleY});
+                } else if (r > 215 && g > 110 && g < 210 && b < 60) {
+                    arrowPts.add(new float[]{x * scaleX, y * scaleY});
                 }
             }
         }
@@ -141,72 +132,50 @@ public class ScreenVisionAnalyzer {
             discs.add(new Disc(pt[0], pt[1], discR, 2));
         }
 
-        if (smoothStrikerX < 0f) {
-            smoothStrikerX = boardRect.centerX();
-            smoothStrikerY = boardRect.top + boardRect.height() * 0.22f;
+        if (smoothSx < 0f) {
+            smoothSx = boardRect.centerX();
+            smoothSy = boardRect.top + boardRect.height() * 0.22f;
         }
 
-        // البحث عن أفضل زوج من النقاط البيضاء المتقاربة داخل الرقعة لتحديد اتجاه التصويب
-        List<float[]> wClusters = clusterPoints(whitePts, Math.max(10f, step * scaleX * 2f));
-        float targetSx = smoothStrikerX;
-        float targetSy = smoothStrikerY;
+        // تحديد المضرب والاتجاه من السهم إذا ظهر، وإلا الحفاظ على آخر موضع واتجاه بسلاسة
+        List<float[]> arrowClusters = clusterPoints(arrowPts, Math.max(12f, step * scaleX * 2.2f));
+        float targetSx = smoothSx;
+        float targetSy = smoothSy;
         float targetDx = smoothDx;
         float targetDy = smoothDy;
 
-        if (wClusters.size() >= 2) {
-            float bestScore = Float.MAX_VALUE;
-            float[] pA = null, pB = null;
-            for (int i = 0; i < wClusters.size(); i++) {
-                for (int j = i + 1; j < wClusters.size(); j++) {
-                    float dist = (float) Math.hypot(wClusters.get(j)[0] - wClusters.get(i)[0],
-                            wClusters.get(j)[1] - wClusters.get(i)[1]);
-                    if (dist > 18f && dist < boardRect.width() * 0.45f) {
-                        float midDistToPrev = (float) Math.hypot(
-                                ((wClusters.get(i)[0] + wClusters.get(j)[0]) * 0.5f) - smoothStrikerX,
-                                ((wClusters.get(i)[1] + wClusters.get(j)[1]) * 0.5f) - smoothStrikerY);
-                        float score = midDistToPrev - dist * 0.25f;
-                        if (score < bestScore) {
-                            bestScore = score;
-                            pA = wClusters.get(i);
-                            pB = wClusters.get(j);
-                        }
-                    }
-                }
+        if (!arrowClusters.isEmpty()) {
+            // نأخذ مركز كتلة السهم كاتجاه وموقع قريب من المضرب
+            float ax = 0f, ay = 0f;
+            for (float[] p : arrowClusters) {
+                ax += p[0];
+                ay += p[1];
             }
+            ax /= arrowClusters.size();
+            ay /= arrowClusters.size();
 
-            if (pA != null && pB != null) {
-                // نختار النقطة الأقرب لموقع المضرب الحالي كنقطة بداية
-                float dA = (float) Math.hypot(pA[0] - smoothStrikerX, pA[1] - smoothStrikerY);
-                float dB = (float) Math.hypot(pB[0] - smoothStrikerX, pB[1] - smoothStrikerY);
-                float[] startPt = dA <= dB ? pA : pB;
-                float[] endPt = dA <= dB ? pB : pA;
-
-                targetSx = startPt[0];
-                targetSy = startPt[1];
-                float vx = endPt[0] - startPt[0];
-                float vy = endPt[1] - startPt[1];
-                float len = (float) Math.hypot(vx, vy);
-                if (len > 2f) {
-                    targetDx = vx / len;
-                    targetDy = vy / len;
-                }
+            float vx = ax - smoothSx;
+            float vy = ay - smoothSy;
+            float len = (float) Math.hypot(vx, vy);
+            if (len > 6f) {
+                targetDx = vx / len;
+                targetDy = vy / len;
             }
         }
 
-        // تنعيم الحركة لمنع القفزات العشوائية بين الإطارات
         float alpha = 0.35f;
-        smoothStrikerX = smoothStrikerX + alpha * (targetSx - smoothStrikerX);
-        smoothStrikerY = smoothStrikerY + alpha * (targetSy - smoothStrikerY);
+        smoothSx += alpha * (targetSx - smoothSx);
+        smoothSy += alpha * (targetSy - smoothSy);
 
-        float blendDx = smoothDx + alpha * (targetDx - smoothDx);
-        float blendDy = smoothDy + alpha * (targetDy - smoothDy);
-        float bLen = (float) Math.hypot(blendDx, blendDy);
-        if (bLen > 0.01f) {
-            smoothDx = blendDx / bLen;
-            smoothDy = blendDy / bLen;
+        float bdx = smoothDx + alpha * (targetDx - smoothDx);
+        float bdy = smoothDy + alpha * (targetDy - smoothDy);
+        float blen = (float) Math.hypot(bdx, bdy);
+        if (blen > 0.01f) {
+            smoothDx = bdx / blen;
+            smoothDy = bdy / blen;
         }
 
-        return new VisionResult(boardRect, discs, smoothStrikerX, smoothStrikerY, smoothDx, smoothDy, true);
+        return new VisionResult(boardRect, discs, smoothSx, smoothSy, smoothDx, smoothDy, true);
     }
 
     private List<float[]> clusterPoints(List<float[]> pts, float radius) {
