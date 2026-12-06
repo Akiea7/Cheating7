@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
@@ -25,7 +26,6 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import java.nio.ByteBuffer;
 
 public class FloatingRulerService extends Service {
@@ -94,7 +94,12 @@ public class FloatingRulerService extends Service {
                     .setContentText("تعمل تلقائياً مع تمرير اللمس للعبة")
                     .setSmallIcon(android.R.drawable.ic_menu_compass)
                     .build();
-            startForeground(202, n);
+
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(202, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            } else {
+                startForeground(202, n);
+            }
         }
     }
 
@@ -105,7 +110,6 @@ public class FloatingRulerService extends Service {
 
         rulerView = new RulerOverlayView(this, null);
 
-        // FLAG_NOT_TOUCHABLE يجعل اللمس يمر مباشرة إلى اللعبة تحت النافذة
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -195,7 +199,7 @@ public class FloatingRulerService extends Service {
 
         imageReader.setOnImageAvailableListener(reader -> {
             long now = System.currentTimeMillis();
-            if (!trackingEnabled || now - lastAnalyzeMs < 90) {
+            if (!trackingEnabled || now - lastAnalyzeMs < 50) {
                 Image img = reader.acquireLatestImage();
                 if (img != null) img.close();
                 return;
