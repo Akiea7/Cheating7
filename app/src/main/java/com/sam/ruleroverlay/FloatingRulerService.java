@@ -11,13 +11,13 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.FrameLayout;
 
 public class FloatingRulerService extends Service {
 
     private WindowManager windowManager;
     private View bubbleView;
     private View overlayView;
+    private RulerOverlayView rulerView;
     private boolean isExpanded = false;
 
     @Override
@@ -34,7 +34,6 @@ public class FloatingRulerService extends Service {
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
 
-        // 1. إعداد الفقاعة العائمة الصغيرة (تسمح باللمس على باقي الشاشة)
         bubbleView = LayoutInflater.from(this).inflate(R.layout.floating_bubble, null);
         WindowManager.LayoutParams bubbleParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -44,13 +43,12 @@ public class FloatingRulerService extends Service {
                 PixelFormat.TRANSLUCENT
         );
         bubbleParams.gravity = Gravity.TOP | Gravity.START;
-        bubbleParams.x = 50;
-        bubbleParams.y = 300;
+        bubbleParams.x = 60;
+        bubbleParams.y = 450;
 
         setupBubbleTouch(bubbleView, bubbleParams);
         windowManager.addView(bubbleView, bubbleParams);
 
-        // 2. إعداد نافذة المسطرة الشفافة (مخفية بالبداية حتى لا تعيق اللمس)
         overlayView = LayoutInflater.from(this).inflate(R.layout.floating_overlay, null);
         WindowManager.LayoutParams overlayParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -61,9 +59,18 @@ public class FloatingRulerService extends Service {
         );
         overlayParams.gravity = Gravity.CENTER;
 
+        rulerView = overlayView.findViewById(R.id.rulerView);
+        Button btnBounces = overlayView.findViewById(R.id.btnBounces);
+        Button btnReset = overlayView.findViewById(R.id.btnReset);
         Button btnMinimize = overlayView.findViewById(R.id.btnMinimize);
         Button btnClose = overlayView.findViewById(R.id.btnClose);
 
+        btnBounces.setOnClickListener(v -> {
+            rulerView.cycleBounces();
+            btnBounces.setText("ارتداد: " + rulerView.getMaxBounces());
+        });
+
+        btnReset.setOnClickListener(v -> rulerView.resetPositions());
         btnMinimize.setOnClickListener(v -> toggleOverlay(false));
         btnClose.setOnClickListener(v -> stopSelf());
 
