@@ -79,11 +79,11 @@ public class FloatingRulerService extends Service {
     private void cycleCalibrationMode() {
         setOverlayTouchable(true);
         RulerOverlayView.TouchMode mode = rulerView.getTouchMode();
-        if (mode != RulerOverlayView.TouchMode.CALIBRATE_BOARD) {
-            rulerView.setTouchMode(RulerOverlayView.TouchMode.CALIBRATE_BOARD);
-            Toast.makeText(this, "معايرة الإطار: اضغط أعلى يسار ثم أسفل يمين", Toast.LENGTH_SHORT).show();
+        if (mode != RulerOverlayView.TouchMode.CALIBRATE) {
+            rulerView.setTouchMode(RulerOverlayView.TouchMode.CALIBRATE);
+            Toast.makeText(this, "معايرة الإطار: اسحب النقطتين البيضاء", Toast.LENGTH_SHORT).show();
         } else {
-            rulerView.saveBoardConfig();
+            rulerView.saveBoard();
             rulerView.setTouchMode(RulerOverlayView.TouchMode.CALIBRATE_POCKETS);
             Toast.makeText(this, "معايرة الجيوب: اضغط على كل جيب للحفظ", Toast.LENGTH_SHORT).show();
         }
@@ -140,15 +140,15 @@ public class FloatingRulerService extends Service {
                     case MotionEvent.ACTION_CANCEL:
                         handler.removeCallbacks(longPressRunnable);
                         if (!longPressTriggered && click) {
-                            if (rulerView.getTouchMode() != RulerOverlayView.TouchMode.AIM_AND_STRIKER) {
-                                rulerView.saveBoardConfig();
+                            if (rulerView.getTouchMode() != RulerOverlayView.TouchMode.AIM) {
+                                rulerView.saveBoard();
                                 rulerView.savePocketsConfig();
-                                rulerView.setTouchMode(RulerOverlayView.TouchMode.AIM_AND_STRIKER);
+                                rulerView.setTouchMode(RulerOverlayView.TouchMode.AIM);
                                 setOverlayTouchable(false);
                                 Toast.makeText(FloatingRulerService.this, "تم الحفظ — المؤشر ظاهر", Toast.LENGTH_SHORT).show();
                             } else if (!rulerView.isTouchEnabled()) {
                                 setOverlayTouchable(true);
-                                Toast.makeText(FloatingRulerService.this, "حدد المضرب ووجه المؤشر", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(FloatingRulerService.this, "اسحب المضرب والهدف والجيب", Toast.LENGTH_SHORT).show();
                             } else {
                                 setOverlayTouchable(false);
                                 Toast.makeText(FloatingRulerService.this, "تم التحويل للعب — المؤشر ظاهر", Toast.LENGTH_SHORT).show();
