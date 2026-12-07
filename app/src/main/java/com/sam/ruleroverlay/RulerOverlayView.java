@@ -12,7 +12,7 @@ import java.util.List;
 
 public class RulerOverlayView extends View {
 
-    private Paint boardPaint, linePaint, bouncePaint, ringPaint;
+    private Paint boardPaint, linePaint, bouncePaint, ringPaint, contactPaint;
     private RectF boardRect = new RectF();
     private List<ScreenVisionAnalyzer.Disc> discs = Collections.emptyList();
     private float strikerX = 0f, strikerY = 0f, strikerRadius = 24f;
@@ -45,6 +45,11 @@ public class RulerOverlayView extends View {
         ringPaint.setColor(Color.parseColor("#E6FFFFFF"));
         ringPaint.setStyle(Paint.Style.STROKE);
         ringPaint.setStrokeWidth(3f);
+
+        // لون مميز لنقطة التماس (Contact Point) على حافة القرص الهدف
+        contactPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        contactPaint.setColor(Color.parseColor("#FF00E5FF"));
+        contactPaint.setStyle(Paint.Style.FILL);
     }
 
     public void updateVision(ScreenVisionAnalyzer.VisionResult result) {
@@ -162,7 +167,15 @@ public class RulerOverlayView extends View {
                 float cDy = discHit.hitDisc.y - discHit.y;
                 float cLen = (float) Math.hypot(cDx, cDy);
                 if (cLen > 0.01f) {
-                    drawWallBounces(canvas, discHit.hitDisc.x, discHit.hitDisc.y, cDx / cLen, cDy / cLen, discHit.hitDisc.r);
+                    float dirX = cDx / cLen;
+                    float dirY = cDy / cLen;
+
+                    // حساب نقطة التماس على محيط القرص الهدف ورسمها
+                    float contactX = discHit.hitDisc.x - dirX * discHit.hitDisc.r;
+                    float contactY = discHit.hitDisc.y - dirY * discHit.hitDisc.r;
+                    canvas.drawCircle(contactX, contactY, 6.5f, contactPaint);
+
+                    drawWallBounces(canvas, discHit.hitDisc.x, discHit.hitDisc.y, dirX, dirY, discHit.hitDisc.r);
                 }
             } else {
                 drawWallBounces(canvas, strikerX, strikerY, dx, dy, strikerRadius);
