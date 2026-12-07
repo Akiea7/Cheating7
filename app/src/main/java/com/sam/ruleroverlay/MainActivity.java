@@ -37,11 +37,7 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             Intent serviceIntent = new Intent(this, FloatingRulerService.class);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent);
-            } else {
-                startService(serviceIntent);
-            }
+            startService(serviceIntent);
             finish();
         });
     }
