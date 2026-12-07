@@ -10,23 +10,14 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 public class FloatingRulerService extends Service {
-
-    private static FloatingRulerService instance;
 
     private WindowManager windowManager;
     private RulerOverlayView rulerView;
     private WindowManager.LayoutParams overlayParams;
     private View bubbleView;
-
-    private boolean visibleState = true;
-    private boolean touchAimMode = false;
-    private float dragStartX = 0f, dragStartY = 0f;
-
-    public static FloatingRulerService getInstance() {
-        return instance;
-    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -36,9 +27,7 @@ public class FloatingRulerService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        instance = this;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-
         setupOverlayWindow();
         setupQuickBubble();
     }
@@ -60,34 +49,11 @@ public class FloatingRulerService extends Service {
         );
         overlayParams.gravity = Gravity.TOP | Gravity.START;
         windowManager.addView(rulerView, overlayParams);
-
-        rulerView.setOnTouchListener((v, event) -> {
-            if (!touchAimMode || !visibleState) return false;
-            float x = event.getX();
-            float y = event.getY();
-            switch (event.getAction()) {
-                case MotionEvent.ACTION_DOWN:
-                    dragStartX = x;
-                    dragStartY = y;
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    // سحب عكسي مثل سحب المضرب للخلف للتصويب للأمام
-                    float dx = dragStartX - x;
-                    float dy = dragStartY - y;
-                    if (Math.hypot(dx, dy) > 4f) {
-                        rulerView.setAimVector(dx, dy);
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    return true;
-            }
-            return false;
-        });
     }
 
-    private void setTouchAimMode(boolean enabled) {
-        this.touchAimMode = enabled;
-        if (enabled) {
+    private void setOverlayTouchable(boolean touchable) {
+        rulerView.setTouchEnabled(touchable);
+        if (touchable) {
             overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
         } else {
@@ -95,7 +61,7 @@ public class FloatingRulerService extends Service {
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
         }
-        if (rulerView != null && rulerView.isAttachedToWindow()) {
+        if (rulerView.isAttachedToWindow()) {
             windowManager.updateViewLayout(rulerView, overlayParams);
         }
     }
@@ -142,20 +108,7 @@ public class FloatingRulerService extends Service {
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (click) {
-                            // نقرة واحدة:
-                            // 1) لعب وتمرير لمس (المسطرة ظاهرة)
-                            // 2) توجيه بالسحب المباشر للمسطرة
-                            // 3) قفل الرقعة والعودة للعب
-                            if (!visibleState) {
-                                visibleState = true;
-                                rulerView.setVisibility(View.VISIBLE);
-                                setTouchAimMode(false);
-                            } else if (!touchAimMode) {
-                                setTouchAimMode(true);
-                            } else {
-                                setTouchAimMode(false);
-                                rulerView.setBoardLocked(true);
-                            }
+                            cycleMode();
                         }
                         return true;
                 }
@@ -166,15 +119,43 @@ public class FloatingRulerService extends Service {
         windowManager.addView(bubbleView, params);
     }
 
-    public void updateAimFromDrag(float dx, float dy) {
-        if (rulerView == null || !visibleState) return;
-        rulerView.setAimVector(dx, dy);
+    private void cycleMode() {
+        if (!rulerView.isTouchEnabled()) {
+            setOverlayTouchable(true);
+            rulerView.setCurrentStep(RulerOverlayView.TouchStep.SET_STRIKER);
+            Toast.makeText(this, "اللمس مفعل: حدد المضرب", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        switch (rulerView.getCurrentStep()) {
+            case SET_STRIKER:
+                rulerView.setCurrentStep(RulerOverlayView.TouchStep.SET_BALL);
+                Toast.makeText(this, "حدد الكرة المطلوب ضربها", Toast.LENGTH_SHORT).show();
+                break;
+            case SET_BALL:
+                rulerView.setCurrentStep(RulerOverlayView.TouchStep.SET_POCKET);
+                Toast.makeText(this, "حدد الجيب المطلوب", Toast.LENGTH_SHORT).show();
+                break;
+            case SET_POCKET:
+                setOverlayTouchable(false);
+                Toast.makeText(this, "تم تمرير اللمس للعبة", Toast.LENGTH_SHORT).show();
+                break;
+            case SET_BOARD_CORNERS:
+                rulerView.saveBoardConfig();
+                rulerView.setCurrentStep(RulerOverlayView.TouchStep.SAVE_POCKETS);
+                Toast.makeText(this, "تم حفظ اللوحة — اضغط لتحديد الجيوب", Toast.LENGTH_SHORT).show();
+                break;
+            case SAVE_POCKETS:
+                rulerView.savePocketsConfig();
+                rulerView.setCurrentStep(RulerOverlayView.TouchStep.SET_STRIKER);
+                Toast.makeText(this, "تم حفظ الجيوب — حدد المضرب", Toast.LENGTH_SHORT).show();
+                break;
+        }
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
-        instance = null;
         if (rulerView != null) windowManager.removeView(rulerView);
         if (bubbleView != null) windowManager.removeView(bubbleView);
     }
