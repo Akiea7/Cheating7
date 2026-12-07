@@ -1,9 +1,11 @@
 package com.sam.ruleroverlay;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PointF;
 import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
@@ -13,204 +15,172 @@ import java.util.List;
 
 public class RulerOverlayView extends View {
 
-    public static class TargetDisc {
-        public final float x, y, r;
-        public TargetDisc(float x, float y, float r) {
-            this.x = x;
-            this.y = y;
-            this.r = r;
-        }
+    private static final String PREFS_NAME = "carrom_saved_config";
+
+    public enum TouchStep {
+        SET_STRIKER,
+        SET_BALL,
+        SET_POCKET,
+        SET_BOARD_CORNERS,
+        SAVE_POCKETS
     }
 
-    private Paint boardPaint, lockedBoardPaint, linePaint, bouncePaint, ringPaint, contactPaint, strikerPaint;
+    private Paint boardPaint, pocketPaint, strikerPaint, ballPaint, pathPaint, toBallPaint, contactPaint;
     private RectF boardRect = new RectF();
-    private final List<TargetDisc> discs = new ArrayList<>();
+    private final List<PointF> pockets = new ArrayList<>();
 
-    private float strikerX = 0f, strikerY = 0f, strikerRadius = 24f;
-    private float aimDx = 0f, aimDy = -1f;
-    private int maxBounces = 2;
-    private boolean boardLocked = false;
-    private boolean adjustMode = false; // مفعل فقط عند ضبط المضرب أو حدود الرقعة
-    private String activeDrag = null;
+    private PointF strikerPos = new PointF();
+    private PointF ballPos = null;
+    private PointF targetPocket = null;
+
+    private float discRadius = 22f;
+    private float strikerRadius = 28f;
+
+    private boolean touchEnabled = false;
+    private TouchStep currentStep = TouchStep.SET_STRIKER;
+    private int boardCornerIndex = 0; // 0 = top-left, 1 = bottom-right
 
     public RulerOverlayView(Context context, AttributeSet attrs) {
         super(context, attrs);
         initPaints();
+        loadSavedConfig();
     }
 
     private void initPaints() {
         boardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        boardPaint.setColor(Color.parseColor("#99FFC107"));
+        boardPaint.setColor(Color.parseColor("#B3FFC107"));
         boardPaint.setStyle(Paint.Style.STROKE);
         boardPaint.setStrokeWidth(3.5f);
 
-        lockedBoardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        lockedBoardPaint.setColor(Color.parseColor("#4D00E676"));
-        lockedBoardPaint.setStyle(Paint.Style.STROKE);
-        lockedBoardPaint.setStrokeWidth(2.5f);
+        pocketPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pocketPaint.setColor(Color.parseColor("#CCFF9100"));
+        pocketPaint.setStyle(Paint.Style.STROKE);
+        pocketPaint.setStrokeWidth(3.5f);
 
-        linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        linePaint.setColor(Color.parseColor("#F2FFFFFF"));
-        linePaint.setStyle(Paint.Style.STROKE);
-        linePaint.setStrokeWidth(3.5f);
+        strikerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        strikerPaint.setColor(Color.parseColor("#E600E676"));
+        strikerPaint.setStyle(Paint.Style.STROKE);
+        strikerPaint.setStrokeWidth(4f);
 
-        bouncePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bouncePaint.setColor(Color.parseColor("#F2FFEA00"));
-        bouncePaint.setStyle(Paint.Style.STROKE);
-        bouncePaint.setStrokeWidth(3f);
+        ballPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ballPaint.setColor(Color.parseColor("#E6FF5252"));
+        ballPaint.setStyle(Paint.Style.STROKE);
+        ballPaint.setStrokeWidth(4f);
 
-        ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ringPaint.setColor(Color.parseColor("#F2FFFFFF"));
-        ringPaint.setStyle(Paint.Style.STROKE);
-        ringPaint.setStrokeWidth(3f);
+        toBallPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        toBallPaint.setColor(Color.parseColor("#F2FFFFFF"));
+        toBallPaint.setStyle(Paint.Style.STROKE);
+        toBallPaint.setStrokeWidth(3.5f);
+
+        pathPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pathPaint.setColor(Color.parseColor("#F2FFEA00"));
+        pathPaint.setStyle(Paint.Style.STROKE);
+        pathPaint.setStrokeWidth(3.5f);
 
         contactPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         contactPaint.setColor(Color.parseColor("#FF00E5FF"));
         contactPaint.setStyle(Paint.Style.FILL);
-
-        strikerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        strikerPaint.setColor(Color.parseColor("#CC00E676"));
-        strikerPaint.setStyle(Paint.Style.STROKE);
-        strikerPaint.setStrokeWidth(3.5f);
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (w > 0 && h > 0 && boardRect.isEmpty()) {
-            resetBoardAndStriker();
-        }
-    }
-
-    public void resetBoardAndStriker() {
-        if (boardLocked) return;
-        int w = getWidth();
-        int h = getHeight();
-        if (w <= 0 || h <= 0) return;
-
-        float size = Math.min(w - 56f, h * 0.50f);
-        float l = (w - size) / 2f;
-        float t = (h - size) / 2f;
-        boardRect = new RectF(l, t, l + size, t + size);
-
-        strikerRadius = Math.max(18f, size * 0.036f);
-        strikerX = boardRect.centerX();
-        strikerY = boardRect.bottom - size * 0.16f;
-        aimDx = 0f;
-        aimDy = -1f;
-        invalidate();
-    }
-
-    public void setBoardLocked(boolean locked) {
-        this.boardLocked = locked;
-        invalidate();
-    }
-
-    public boolean isBoardLocked() {
-        return boardLocked;
-    }
-
-    public void setAdjustMode(boolean adjust) {
-        this.adjustMode = adjust;
-        invalidate();
-    }
-
-    public boolean isAdjustMode() {
-        return adjustMode;
-    }
-
-    public void cycleBounces() {
-        maxBounces = (maxBounces % 4) + 1;
-        invalidate();
-    }
-
-    public int getMaxBounces() {
-        return maxBounces;
-    }
-
-    public void setAimVector(float dx, float dy) {
-        float len = (float) Math.hypot(dx, dy);
-        if (len > 2f) {
-            this.aimDx = dx / len;
-            this.aimDy = dy / len;
-            postInvalidate();
-        }
-    }
-
-    public void setSampleDiscs(List<TargetDisc> newDiscs) {
-        discs.clear();
-        if (newDiscs != null) discs.addAll(newDiscs);
-        postInvalidate();
-    }
-
-    private static class Hit {
-        float x, y, t, nx, ny;
-        TargetDisc hitDisc;
-    }
-
-    private Hit getWallHit(float ox, float oy, float dx, float dy, float r) {
-        Hit h = new Hit();
-        h.t = Float.POSITIVE_INFINITY;
-
-        if (dx < 0) {
-            float t = (boardRect.left + r - ox) / dx;
-            if (t > 0.01f && t < h.t) { h.t = t; h.nx = 1f; h.ny = 0f; }
-        }
-        if (dx > 0) {
-            float t = (boardRect.right - r - ox) / dx;
-            if (t > 0.01f && t < h.t) { h.t = t; h.nx = -1f; h.ny = 0f; }
-        }
-        if (dy < 0) {
-            float t = (boardRect.top + r - oy) / dy;
-            if (t > 0.01f && t < h.t) { h.t = t; h.nx = 0f; h.ny = 1f; }
-        }
-        if (dy > 0) {
-            float t = (boardRect.bottom - r - oy) / dy;
-            if (t > 0.01f && t < h.t) { h.t = t; h.nx = 0f; h.ny = -1f; }
-        }
-
-        if (Float.isInfinite(h.t)) h.t = 900f;
-        h.x = ox + dx * h.t;
-        h.y = oy + dy * h.t;
-        return h;
-    }
-
-    private Hit getDiscHit(float ox, float oy, float dx, float dy, float r) {
-        Hit best = null;
-        for (TargetDisc d : discs) {
-            float combR = r + d.r;
-            float fx = ox - d.x;
-            float fy = oy - d.y;
-            float b = 2f * (fx * dx + fy * dy);
-            float c = (fx * fx + fy * fy) - combR * combR;
-            float disc = b * b - 4f * c;
-            if (disc < 0) continue;
-
-            float t = (-b - (float) Math.sqrt(disc)) / 2f;
-            if (t > 2f && (best == null || t < best.t)) {
-                best = new Hit();
-                best.t = t;
-                best.x = ox + dx * t;
-                best.y = oy + dy * t;
-                best.hitDisc = d;
+            float size = Math.min(w - 56f, h * 0.50f);
+            float l = (w - size) / 2f;
+            float t = (h - size) / 2f;
+            boardRect.set(l, t, l + size, t + size);
+            updateSizesFromBoard();
+            strikerPos.set(boardRect.centerX(), boardRect.bottom - size * 0.16f);
+            if (pockets.isEmpty()) {
+                initDefaultPockets();
             }
         }
-        return best;
     }
 
-    private void drawWallBounces(Canvas canvas, float sx, float sy, float dx, float dy, float r) {
-        float cx = sx, cy = sy, cdx = dx, cdy = dy;
-        for (int i = 0; i <= maxBounces; i++) {
-            Hit wall = getWallHit(cx, cy, cdx, cdy, r);
-            canvas.drawLine(cx, cy, wall.x, wall.y, i == 0 ? linePaint : bouncePaint);
-            canvas.drawCircle(wall.x, wall.y, 7f, ringPaint);
+    private void updateSizesFromBoard() {
+        float bw = Math.max(120f, boardRect.width());
+        discRadius = Math.max(14f, bw * 0.028f);
+        strikerRadius = Math.max(18f, bw * 0.036f);
+    }
 
-            float dot = cdx * wall.nx + cdy * wall.ny;
-            cdx = cdx - 2f * dot * wall.nx;
-            cdy = cdy - 2f * dot * wall.ny;
-            cx = wall.x;
-            cy = wall.y;
+    private void initDefaultPockets() {
+        pockets.clear();
+        pockets.add(new PointF(boardRect.left + discRadius, boardRect.top + discRadius));
+        pockets.add(new PointF(boardRect.right - discRadius, boardRect.top + discRadius));
+        pockets.add(new PointF(boardRect.left + discRadius, boardRect.bottom - discRadius));
+        pockets.add(new PointF(boardRect.right - discRadius, boardRect.bottom - discRadius));
+    }
+
+    public void loadSavedConfig() {
+        SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (prefs.contains("board_left")) {
+            boardRect.set(
+                    prefs.getFloat("board_left", 0f),
+                    prefs.getFloat("board_top", 0f),
+                    prefs.getFloat("board_right", 0f),
+                    prefs.getFloat("board_bottom", 0f)
+            );
+            updateSizesFromBoard();
         }
+        int pocketCount = prefs.getInt("pocket_count", 0);
+        if (pocketCount > 0) {
+            pockets.clear();
+            for (int i = 0; i < pocketCount; i++) {
+                float px = prefs.getFloat("pocket_x_" + i, 0f);
+                float py = prefs.getFloat("pocket_y_" + i, 0f);
+                pockets.add(new PointF(px, py));
+            }
+        }
+        invalidate();
+    }
+
+    public void saveBoardConfig() {
+        SharedPreferences.Editor ed = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit();
+        ed.putFloat("board_left", boardRect.left);
+        ed.putFloat("board_top", boardRect.top);
+        ed.putFloat("board_right", boardRect.right);
+        ed.putFloat("board_bottom", boardRect.bottom);
+        ed.apply();
+    }
+
+    public void savePocketsConfig() {
+        SharedPreferences.Editor ed = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit();
+        ed.putInt("pocket_count", pockets.size());
+        for (int i = 0; i < pockets.size(); i++) {
+            ed.putFloat("pocket_x_" + i, pockets.get(i).x);
+            ed.putFloat("pocket_y_" + i, pockets.get(i).y);
+        }
+        ed.apply();
+    }
+
+    public void setTouchEnabled(boolean enabled) {
+        this.touchEnabled = enabled;
+        invalidate();
+    }
+
+    public boolean isTouchEnabled() {
+        return touchEnabled;
+    }
+
+    public void setCurrentStep(TouchStep step) {
+        this.currentStep = step;
+        if (step == TouchStep.SET_BOARD_CORNERS) {
+            boardCornerIndex = 0;
+        } else if (step == TouchStep.SAVE_POCKETS) {
+            pockets.clear();
+        }
+        invalidate();
+    }
+
+    public TouchStep getCurrentStep() {
+        return currentStep;
+    }
+
+    public void moveStrikerBy(float dx, float dy) {
+        strikerPos.x += dx;
+        strikerPos.y += dy;
+        invalidate();
     }
 
     @Override
@@ -218,87 +188,109 @@ public class RulerOverlayView extends View {
         super.onDraw(canvas);
         if (boardRect.isEmpty()) return;
 
-        canvas.drawRect(boardRect, boardLocked ? lockedBoardPaint : boardPaint);
+        // 1. رسم حدود اللوحة المحفوظة
+        canvas.drawRect(boardRect, boardPaint);
 
-        if (adjustMode) {
-            canvas.drawCircle(strikerX, strikerY, strikerRadius, strikerPaint);
-            if (!boardLocked) {
-                canvas.drawCircle(boardRect.left, boardRect.top, 14f, boardPaint);
-                canvas.drawCircle(boardRect.right, boardRect.bottom, 14f, boardPaint);
-            }
+        // 2. رسم الجيوب المحفوظة
+        float pocketR = discRadius * 1.35f;
+        for (PointF p : pockets) {
+            canvas.drawCircle(p.x, p.y, pocketR, pocketPaint);
         }
 
-        float len = (float) Math.hypot(aimDx, aimDy);
-        if (len > 0.01f) {
-            float dx = aimDx / len;
-            float dy = aimDy / len;
+        // 3. رسم المضرب
+        canvas.drawCircle(strikerPos.x, strikerPos.y, strikerRadius, strikerPaint);
 
-            Hit discHit = getDiscHit(strikerX, strikerY, dx, dy, strikerRadius);
-            Hit wallHit = getWallHit(strikerX, strikerY, dx, dy, strikerRadius);
+        // 4. رسم الكرة المطلوب ضربها
+        if (ballPos != null) {
+            canvas.drawCircle(ballPos.x, ballPos.y, discRadius, ballPaint);
+        }
 
-            if (discHit != null && discHit.t < wallHit.t) {
-                canvas.drawLine(strikerX, strikerY, discHit.x, discHit.y, linePaint);
-                canvas.drawCircle(discHit.x, discHit.y, strikerRadius * 0.85f, ringPaint);
+        // 5. حساب ورسم المسار من المضرب -> نقطة التماس على الكرة -> الجيب المحدد
+        if (ballPos != null && targetPocket != null) {
+            float toPocketX = targetPocket.x - ballPos.x;
+            float toPocketY = targetPocket.y - ballPos.y;
+            float pocketDist = (float) Math.hypot(toPocketX, toPocketY);
 
-                float cDx = discHit.hitDisc.x - discHit.x;
-                float cDy = discHit.hitDisc.y - discHit.y;
-                float cLen = (float) Math.hypot(cDx, cDy);
-                if (cLen > 0.01f) {
-                    float dirX = cDx / cLen;
-                    float dirY = cDy / cLen;
+            if (pocketDist > 1f) {
+                float dirX = toPocketX / pocketDist;
+                float dirY = toPocketY / pocketDist;
 
-                    // نقطة التماس على محيط القرص الهدف
-                    float contactX = discHit.hitDisc.x - dirX * discHit.hitDisc.r;
-                    float contactY = discHit.hitDisc.y - dirY * discHit.hitDisc.r;
-                    canvas.drawCircle(contactX, contactY, 6.5f, contactPaint);
+                // نقطة التماس على حافة الكرة (بالاتجاه المعاكس لحركة الكرة نحو الجيب)
+                float contactX = ballPos.x - dirX * discRadius;
+                float contactY = ballPos.y - dirY * discRadius;
 
-                    drawWallBounces(canvas, discHit.hitDisc.x, discHit.hitDisc.y, dirX, dirY, discHit.hitDisc.r);
-                }
-            } else {
-                drawWallBounces(canvas, strikerX, strikerY, dx, dy, strikerRadius);
+                // مركز المضرب المطلوب عند لحظة التماس
+                float strikeCenterX = contactX - dirX * strikerRadius;
+                float strikeCenterY = contactY - dirY * strikerRadius;
+
+                // خط من موقع المضرب الحالي نحو نقطة التماس/الاصطدام
+                canvas.drawLine(strikerPos.x, strikerPos.y, strikeCenterX, strikeCenterY, toBallPaint);
+
+                // نقطة التماس (Contact Point)
+                canvas.drawCircle(contactX, contactY, 7f, contactPaint);
+
+                // مسار الكرة من موقعها الحالي إلى الجيب المحدد
+                canvas.drawLine(ballPos.x, ballPos.y, targetPocket.x, targetPocket.y, pathPaint);
             }
+        } else if (ballPos != null) {
+            // خط مباشر من المضرب إلى الكرة إذا لم يُحدّد الجيب بعد
+            canvas.drawLine(strikerPos.x, strikerPos.y, ballPos.x, ballPos.y, toBallPaint);
         }
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (!adjustMode) return false;
+        if (!touchEnabled) return false;
+
         float x = event.getX();
         float y = event.getY();
 
-        switch (event.getAction()) {
-            case MotionEvent.ACTION_DOWN:
-                if (Math.hypot(x - strikerX, y - strikerY) <= 50f) {
-                    activeDrag = "striker";
-                    return true;
-                } else if (!boardLocked && Math.hypot(x - boardRect.left, y - boardRect.top) <= 45f) {
-                    activeDrag = "topLeft";
-                    return true;
-                } else if (!boardLocked && Math.hypot(x - boardRect.right, y - boardRect.bottom) <= 45f) {
-                    activeDrag = "bottomRight";
-                    return true;
-                }
-                return false;
-
-            case MotionEvent.ACTION_MOVE:
-                if (activeDrag == null) return false;
-                if ("striker".equals(activeDrag)) {
-                    strikerX = x;
-                    strikerY = y;
-                } else if ("topLeft".equals(activeDrag)) {
-                    boardRect.left = Math.min(x, boardRect.right - 140f);
-                    boardRect.top = Math.min(y, boardRect.bottom - 140f);
-                } else if ("bottomRight".equals(activeDrag)) {
-                    boardRect.right = Math.max(x, boardRect.left + 140f);
-                    boardRect.bottom = Math.max(y, boardRect.top + 140f);
+        if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
+            if (currentStep == TouchStep.SET_STRIKER) {
+                strikerPos.set(x, y);
+                invalidate();
+                return true;
+            } else if (currentStep == TouchStep.SET_BALL && event.getAction() == MotionEvent.ACTION_DOWN) {
+                ballPos = new PointF(x, y);
+                invalidate();
+                return true;
+            } else if (currentStep == TouchStep.SET_POCKET && event.getAction() == MotionEvent.ACTION_DOWN) {
+                if (!pockets.isEmpty()) {
+                    PointF nearest = pockets.get(0);
+                    float bestDist = Float.MAX_VALUE;
+                    for (PointF p : pockets) {
+                        float d = (float) Math.hypot(p.x - x, p.y - y);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            nearest = p;
+                        }
+                    }
+                    targetPocket = nearest;
+                } else {
+                    targetPocket = new PointF(x, y);
                 }
                 invalidate();
                 return true;
-
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                activeDrag = null;
+            } else if (currentStep == TouchStep.SET_BOARD_CORNERS && event.getAction() == MotionEvent.ACTION_DOWN) {
+                if (boardCornerIndex == 0) {
+                    boardRect.left = x;
+                    boardRect.top = y;
+                    boardCornerIndex = 1;
+                } else {
+                    boardRect.right = Math.max(x, boardRect.left + 120f);
+                    boardRect.bottom = Math.max(y, boardRect.top + 120f);
+                    updateSizesFromBoard();
+                    saveBoardConfig();
+                    boardCornerIndex = 0;
+                }
+                invalidate();
                 return true;
+            } else if (currentStep == TouchStep.SAVE_POCKETS && event.getAction() == MotionEvent.ACTION_DOWN) {
+                pockets.add(new PointF(x, y));
+                savePocketsConfig();
+                invalidate();
+                return true;
+            }
         }
         return false;
     }
