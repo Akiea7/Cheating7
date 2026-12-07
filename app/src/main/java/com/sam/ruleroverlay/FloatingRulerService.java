@@ -21,8 +21,8 @@ public class FloatingRulerService extends Service {
     private View bubbleView;
 
     private boolean visibleState = true;
-    private float accDx = 0f;
-    private float accDy = -40f;
+    private boolean touchAimMode = false;
+    private float dragStartX = 0f, dragStartY = 0f;
 
     public static FloatingRulerService getInstance() {
         return instance;
@@ -60,6 +60,44 @@ public class FloatingRulerService extends Service {
         );
         overlayParams.gravity = Gravity.TOP | Gravity.START;
         windowManager.addView(rulerView, overlayParams);
+
+        rulerView.setOnTouchListener((v, event) -> {
+            if (!touchAimMode || !visibleState) return false;
+            float x = event.getX();
+            float y = event.getY();
+            switch (event.getAction()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragStartX = x;
+                    dragStartY = y;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    // سحب عكسي مثل سحب المضرب للخلف للتصويب للأمام
+                    float dx = dragStartX - x;
+                    float dy = dragStartY - y;
+                    if (Math.hypot(dx, dy) > 4f) {
+                        rulerView.setAimVector(dx, dy);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    return true;
+            }
+            return false;
+        });
+    }
+
+    private void setTouchAimMode(boolean enabled) {
+        this.touchAimMode = enabled;
+        if (enabled) {
+            overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+        } else {
+            overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+        }
+        if (rulerView != null && rulerView.isAttachedToWindow()) {
+            windowManager.updateViewLayout(rulerView, overlayParams);
+        }
     }
 
     private void setupQuickBubble() {
@@ -104,16 +142,19 @@ public class FloatingRulerService extends Service {
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (click) {
-                            // نقرة واحدة: تبديل بين إظهار / قفل الرقعة / إخفاء
+                            // نقرة واحدة:
+                            // 1) لعب وتمرير لمس (المسطرة ظاهرة)
+                            // 2) توجيه بالسحب المباشر للمسطرة
+                            // 3) قفل الرقعة والعودة للعب
                             if (!visibleState) {
                                 visibleState = true;
                                 rulerView.setVisibility(View.VISIBLE);
-                                rulerView.setBoardLocked(false);
-                            } else if (!rulerView.isBoardLocked()) {
-                                rulerView.setBoardLocked(true);
+                                setTouchAimMode(false);
+                            } else if (!touchAimMode) {
+                                setTouchAimMode(true);
                             } else {
-                                visibleState = false;
-                                rulerView.setVisibility(View.GONE);
+                                setTouchAimMode(false);
+                                rulerView.setBoardLocked(true);
                             }
                         }
                         return true;
@@ -127,9 +168,7 @@ public class FloatingRulerService extends Service {
 
     public void updateAimFromDrag(float dx, float dy) {
         if (rulerView == null || !visibleState) return;
-        accDx = accDx * 0.5f + dx;
-        accDy = accDy * 0.5f + dy;
-        rulerView.setAimVector(accDx, accDy);
+        rulerView.setAimVector(dx, dy);
     }
 
     @Override
