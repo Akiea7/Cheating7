@@ -17,15 +17,13 @@ public class RulerOverlayView extends View {
 
     private static final String PREFS_NAME = "carrom_saved_config";
 
-    public enum TouchStep {
-        SET_STRIKER,
-        SET_BALL,
-        SET_POCKET,
-        SET_BOARD_CORNERS,
-        SAVE_POCKETS
+    public enum TouchMode {
+        PICK_STRIKER_BALL_POCKET,
+        CALIBRATE_BOARD,
+        CALIBRATE_POCKETS
     }
 
-    private Paint boardPaint, pocketPaint, strikerPaint, ballPaint, pathPaint, toBallPaint, contactPaint;
+    private Paint boardPaint, pocketPaint, strikerPaint, ballPaint, toBallPaint, pathPaint, contactPaint;
     private RectF boardRect = new RectF();
     private final List<PointF> pockets = new ArrayList<>();
 
@@ -37,8 +35,9 @@ public class RulerOverlayView extends View {
     private float strikerRadius = 28f;
 
     private boolean touchEnabled = false;
-    private TouchStep currentStep = TouchStep.SET_STRIKER;
-    private int boardCornerIndex = 0; // 0 = top-left, 1 = bottom-right
+    private TouchMode touchMode = TouchMode.PICK_STRIKER_BALL_POCKET;
+    private int pickStage = 0; // 0 = striker, 1 = ball, 2 = pocket
+    private int boardCornerStage = 0; // 0 = top-left, 1 = bottom-right
 
     public RulerOverlayView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -93,7 +92,7 @@ public class RulerOverlayView extends View {
             updateSizesFromBoard();
             strikerPos.set(boardRect.centerX(), boardRect.bottom - size * 0.16f);
             if (pockets.isEmpty()) {
-                initDefaultPockets();
+                setDefaultPockets();
             }
         }
     }
@@ -104,7 +103,7 @@ public class RulerOverlayView extends View {
         strikerRadius = Math.max(18f, bw * 0.036f);
     }
 
-    private void initDefaultPockets() {
+    private void setDefaultPockets() {
         pockets.clear();
         pockets.add(new PointF(boardRect.left + discRadius, boardRect.top + discRadius));
         pockets.add(new PointF(boardRect.right - discRadius, boardRect.top + discRadius));
@@ -116,20 +115,21 @@ public class RulerOverlayView extends View {
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         if (prefs.contains("board_left")) {
             boardRect.set(
-                    prefs.getFloat("board_left", 0f),
-                    prefs.getFloat("board_top", 0f),
-                    prefs.getFloat("board_right", 0f),
-                    prefs.getFloat("board_bottom", 0f)
+                    prefs.getFloat("board_left", boardRect.left),
+                    prefs.getFloat("board_top", boardRect.top),
+                    prefs.getFloat("board_right", boardRect.right),
+                    prefs.getFloat("board_bottom", boardRect.bottom)
             );
             updateSizesFromBoard();
         }
-        int pocketCount = prefs.getInt("pocket_count", 0);
-        if (pocketCount > 0) {
+        int count = prefs.getInt("pocket_count", 0);
+        if (count > 0) {
             pockets.clear();
-            for (int i = 0; i < pocketCount; i++) {
-                float px = prefs.getFloat("pocket_x_" + i, 0f);
-                float py = prefs.getFloat("pocket_y_" + i, 0f);
-                pockets.add(new PointF(px, py));
+            for (int i = 0; i < count; i++) {
+                pockets.add(new PointF(
+                        prefs.getFloat("pocket_x_" + i, 0f),
+                        prefs.getFloat("pocket_y_" + i, 0f)
+                ));
             }
         }
         invalidate();
@@ -156,6 +156,9 @@ public class RulerOverlayView extends View {
 
     public void setTouchEnabled(boolean enabled) {
         this.touchEnabled = enabled;
+        if (enabled) {
+            pickStage = 0;
+        }
         invalidate();
     }
 
@@ -163,24 +166,20 @@ public class RulerOverlayView extends View {
         return touchEnabled;
     }
 
-    public void setCurrentStep(TouchStep step) {
-        this.currentStep = step;
-        if (step == TouchStep.SET_BOARD_CORNERS) {
-            boardCornerIndex = 0;
-        } else if (step == TouchStep.SAVE_POCKETS) {
+    public void setTouchMode(TouchMode mode) {
+        this.touchMode = mode;
+        if (mode == TouchMode.CALIBRATE_BOARD) {
+            boardCornerStage = 0;
+        } else if (mode == TouchMode.CALIBRATE_POCKETS) {
             pockets.clear();
+        } else {
+            pickStage = 0;
         }
         invalidate();
     }
 
-    public TouchStep getCurrentStep() {
-        return currentStep;
-    }
-
-    public void moveStrikerBy(float dx, float dy) {
-        strikerPos.x += dx;
-        strikerPos.y += dy;
-        invalidate();
+    public TouchMode getTouchMode() {
+        return touchMode;
     }
 
     @Override
@@ -188,52 +187,41 @@ public class RulerOverlayView extends View {
         super.onDraw(canvas);
         if (boardRect.isEmpty()) return;
 
-        // 1. رسم حدود اللوحة المحفوظة
         canvas.drawRect(boardRect, boardPaint);
 
-        // 2. رسم الجيوب المحفوظة
         float pocketR = discRadius * 1.35f;
         for (PointF p : pockets) {
             canvas.drawCircle(p.x, p.y, pocketR, pocketPaint);
         }
 
-        // 3. رسم المضرب
         canvas.drawCircle(strikerPos.x, strikerPos.y, strikerRadius, strikerPaint);
 
-        // 4. رسم الكرة المطلوب ضربها
         if (ballPos != null) {
             canvas.drawCircle(ballPos.x, ballPos.y, discRadius, ballPaint);
         }
 
-        // 5. حساب ورسم المسار من المضرب -> نقطة التماس على الكرة -> الجيب المحدد
         if (ballPos != null && targetPocket != null) {
-            float toPocketX = targetPocket.x - ballPos.x;
-            float toPocketY = targetPocket.y - ballPos.y;
-            float pocketDist = (float) Math.hypot(toPocketX, toPocketY);
+            float vx = targetPocket.x - ballPos.x;
+            float vy = targetPocket.y - ballPos.y;
+            float dist = (float) Math.hypot(vx, vy);
 
-            if (pocketDist > 1f) {
-                float dirX = toPocketX / pocketDist;
-                float dirY = toPocketY / pocketDist;
+            if (dist > 1f) {
+                float dirX = vx / dist;
+                float dirY = vy / dist;
 
-                // نقطة التماس على حافة الكرة (بالاتجاه المعاكس لحركة الكرة نحو الجيب)
+                // نقطة التماس على حافة الكرة
                 float contactX = ballPos.x - dirX * discRadius;
                 float contactY = ballPos.y - dirY * discRadius;
 
-                // مركز المضرب المطلوب عند لحظة التماس
-                float strikeCenterX = contactX - dirX * strikerRadius;
-                float strikeCenterY = contactY - dirY * strikerRadius;
+                // مركز المضرب عند لحظة التماس
+                float strikeTargetX = contactX - dirX * strikerRadius;
+                float strikeTargetY = contactY - dirY * strikerRadius;
 
-                // خط من موقع المضرب الحالي نحو نقطة التماس/الاصطدام
-                canvas.drawLine(strikerPos.x, strikerPos.y, strikeCenterX, strikeCenterY, toBallPaint);
-
-                // نقطة التماس (Contact Point)
+                canvas.drawLine(strikerPos.x, strikerPos.y, strikeTargetX, strikeTargetY, toBallPaint);
                 canvas.drawCircle(contactX, contactY, 7f, contactPaint);
-
-                // مسار الكرة من موقعها الحالي إلى الجيب المحدد
                 canvas.drawLine(ballPos.x, ballPos.y, targetPocket.x, targetPocket.y, pathPaint);
             }
         } else if (ballPos != null) {
-            // خط مباشر من المضرب إلى الكرة إذا لم يُحدّد الجيب بعد
             canvas.drawLine(strikerPos.x, strikerPos.y, ballPos.x, ballPos.y, toBallPaint);
         }
     }
@@ -241,57 +229,69 @@ public class RulerOverlayView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!touchEnabled) return false;
+        if (event.getAction() != MotionEvent.ACTION_DOWN && event.getAction() != MotionEvent.ACTION_MOVE) {
+            return false;
+        }
 
         float x = event.getX();
         float y = event.getY();
 
-        if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
-            if (currentStep == TouchStep.SET_STRIKER) {
-                strikerPos.set(x, y);
-                invalidate();
-                return true;
-            } else if (currentStep == TouchStep.SET_BALL && event.getAction() == MotionEvent.ACTION_DOWN) {
-                ballPos = new PointF(x, y);
-                invalidate();
-                return true;
-            } else if (currentStep == TouchStep.SET_POCKET && event.getAction() == MotionEvent.ACTION_DOWN) {
-                if (!pockets.isEmpty()) {
-                    PointF nearest = pockets.get(0);
-                    float bestDist = Float.MAX_VALUE;
-                    for (PointF p : pockets) {
-                        float d = (float) Math.hypot(p.x - x, p.y - y);
-                        if (d < bestDist) {
-                            bestDist = d;
-                            nearest = p;
-                        }
-                    }
-                    targetPocket = nearest;
-                } else {
-                    targetPocket = new PointF(x, y);
-                }
-                invalidate();
-                return true;
-            } else if (currentStep == TouchStep.SET_BOARD_CORNERS && event.getAction() == MotionEvent.ACTION_DOWN) {
-                if (boardCornerIndex == 0) {
-                    boardRect.left = x;
-                    boardRect.top = y;
-                    boardCornerIndex = 1;
-                } else {
-                    boardRect.right = Math.max(x, boardRect.left + 120f);
-                    boardRect.bottom = Math.max(y, boardRect.top + 120f);
-                    updateSizesFromBoard();
-                    saveBoardConfig();
-                    boardCornerIndex = 0;
-                }
-                invalidate();
-                return true;
-            } else if (currentStep == TouchStep.SAVE_POCKETS && event.getAction() == MotionEvent.ACTION_DOWN) {
-                pockets.add(new PointF(x, y));
-                savePocketsConfig();
-                invalidate();
-                return true;
+        if (touchMode == TouchMode.CALIBRATE_BOARD && event.getAction() == MotionEvent.ACTION_DOWN) {
+            if (boardCornerStage == 0) {
+                boardRect.left = x;
+                boardRect.top = y;
+                boardCornerStage = 1;
+            } else {
+                boardRect.right = Math.max(x, boardRect.left + 120f);
+                boardRect.bottom = Math.max(y, boardRect.top + 120f);
+                updateSizesFromBoard();
+                saveBoardConfig();
+                boardCornerStage = 0;
             }
+            invalidate();
+            return true;
         }
+
+        if (touchMode == TouchMode.CALIBRATE_POCKETS && event.getAction() == MotionEvent.ACTION_DOWN) {
+            pockets.add(new PointF(x, y));
+            savePocketsConfig();
+            invalidate();
+            return true;
+        }
+
+        // تسلسل سريع: مضرب -> كرة -> جيب
+        if (pickStage == 0) {
+            strikerPos.set(x, y);
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                pickStage = 1;
+            }
+            invalidate();
+            return true;
+        } else if (pickStage == 1 && event.getAction() == MotionEvent.ACTION_DOWN) {
+            ballPos = new PointF(x, y);
+            pickStage = 2;
+            invalidate();
+            return true;
+        } else if (pickStage == 2 && event.getAction() == MotionEvent.ACTION_DOWN) {
+            if (!pockets.isEmpty()) {
+                PointF best = pockets.get(0);
+                float minD = Float.MAX_VALUE;
+                for (PointF p : pockets) {
+                    float d = (float) Math.hypot(p.x - x, p.y - y);
+                    if (d < minD) {
+                        minD = d;
+                        best = p;
+                    }
+                }
+                targetPocket = best;
+            } else {
+                targetPocket = new PointF(x, y);
+            }
+            pickStage = 0;
+            invalidate();
+            return true;
+        }
+
         return false;
     }
 }
