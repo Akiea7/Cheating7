@@ -18,26 +18,25 @@ public class RulerOverlayView extends View {
     private static final String PREFS_NAME = "carrom_saved_config";
 
     public enum TouchMode {
-        PICK_STRIKER_BALL_POCKET,
+        AIM_AND_STRIKER,
         CALIBRATE_BOARD,
         CALIBRATE_POCKETS
     }
 
-    private Paint boardPaint, pocketPaint, strikerPaint, ballPaint, toBallPaint, pathPaint, contactPaint;
+    private Paint boardPaint, pocketPaint, strikerPaint, aimLinePaint, ballPathPaint, bouncePaint, contactPaint, ringPaint;
     private RectF boardRect = new RectF();
     private final List<PointF> pockets = new ArrayList<>();
 
     private PointF strikerPos = new PointF();
-    private PointF ballPos = null;
-    private PointF targetPocket = null;
-
-    private float discRadius = 22f;
+    private float aimAngleRad = (float) (-Math.PI / 2.0); // للأعلى افتراضياً
     private float strikerRadius = 28f;
+    private float ballRadius = 22f;
+    private int maxBounces = 2;
 
     private boolean touchEnabled = false;
-    private TouchMode touchMode = TouchMode.PICK_STRIKER_BALL_POCKET;
-    private int pickStage = 0; // 0 = striker, 1 = ball, 2 = pocket
-    private int boardCornerStage = 0; // 0 = top-left, 1 = bottom-right
+    private TouchMode touchMode = TouchMode.AIM_AND_STRIKER;
+    private int boardCornerStage = 0;
+    private boolean draggingStriker = false;
 
     public RulerOverlayView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -61,20 +60,25 @@ public class RulerOverlayView extends View {
         strikerPaint.setStyle(Paint.Style.STROKE);
         strikerPaint.setStrokeWidth(4f);
 
-        ballPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ballPaint.setColor(Color.parseColor("#E6FF5252"));
-        ballPaint.setStyle(Paint.Style.STROKE);
-        ballPaint.setStrokeWidth(4f);
+        aimLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        aimLinePaint.setColor(Color.parseColor("#F2FFFFFF"));
+        aimLinePaint.setStyle(Paint.Style.STROKE);
+        aimLinePaint.setStrokeWidth(3.5f);
 
-        toBallPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        toBallPaint.setColor(Color.parseColor("#F2FFFFFF"));
-        toBallPaint.setStyle(Paint.Style.STROKE);
-        toBallPaint.setStrokeWidth(3.5f);
+        ballPathPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ballPathPaint.setColor(Color.parseColor("#F2FF5252"));
+        ballPathPaint.setStyle(Paint.Style.STROKE);
+        ballPathPaint.setStrokeWidth(3.5f);
 
-        pathPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pathPaint.setColor(Color.parseColor("#F2FFEA00"));
-        pathPaint.setStyle(Paint.Style.STROKE);
-        pathPaint.setStrokeWidth(3.5f);
+        bouncePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bouncePaint.setColor(Color.parseColor("#F2FFEA00"));
+        bouncePaint.setStyle(Paint.Style.STROKE);
+        bouncePaint.setStrokeWidth(3f);
+
+        ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ringPaint.setColor(Color.parseColor("#E6FFFFFF"));
+        ringPaint.setStyle(Paint.Style.STROKE);
+        ringPaint.setStrokeWidth(3f);
 
         contactPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         contactPaint.setColor(Color.parseColor("#FF00E5FF"));
@@ -99,16 +103,16 @@ public class RulerOverlayView extends View {
 
     private void updateSizesFromBoard() {
         float bw = Math.max(120f, boardRect.width());
-        discRadius = Math.max(14f, bw * 0.028f);
+        ballRadius = Math.max(14f, bw * 0.028f);
         strikerRadius = Math.max(18f, bw * 0.036f);
     }
 
     private void setDefaultPockets() {
         pockets.clear();
-        pockets.add(new PointF(boardRect.left + discRadius, boardRect.top + discRadius));
-        pockets.add(new PointF(boardRect.right - discRadius, boardRect.top + discRadius));
-        pockets.add(new PointF(boardRect.left + discRadius, boardRect.bottom - discRadius));
-        pockets.add(new PointF(boardRect.right - discRadius, boardRect.bottom - discRadius));
+        pockets.add(new PointF(boardRect.left + ballRadius, boardRect.top + ballRadius));
+        pockets.add(new PointF(boardRect.right - ballRadius, boardRect.top + ballRadius));
+        pockets.add(new PointF(boardRect.left + ballRadius, boardRect.bottom - ballRadius));
+        pockets.add(new PointF(boardRect.right - ballRadius, boardRect.bottom - ballRadius));
     }
 
     public void loadSavedConfig() {
@@ -156,9 +160,7 @@ public class RulerOverlayView extends View {
 
     public void setTouchEnabled(boolean enabled) {
         this.touchEnabled = enabled;
-        if (enabled) {
-            pickStage = 0;
-        }
+        this.draggingStriker = false;
         invalidate();
     }
 
@@ -172,14 +174,62 @@ public class RulerOverlayView extends View {
             boardCornerStage = 0;
         } else if (mode == TouchMode.CALIBRATE_POCKETS) {
             pockets.clear();
-        } else {
-            pickStage = 0;
         }
         invalidate();
     }
 
     public TouchMode getTouchMode() {
         return touchMode;
+    }
+
+    private static class WallHit {
+        float x, y, t, nx, ny;
+    }
+
+    private WallHit raycastBoard(float ox, float oy, float dx, float dy, float r) {
+        WallHit hit = new WallHit();
+        hit.t = Float.POSITIVE_INFINITY;
+
+        if (dx < 0) {
+            float t = (boardRect.left + r - ox) / dx;
+            if (t > 0.01f && t < hit.t) { hit.t = t; hit.nx = 1f; hit.ny = 0f; }
+        }
+        if (dx > 0) {
+            float t = (boardRect.right - r - ox) / dx;
+            if (t > 0.01f && t < hit.t) { hit.t = t; hit.nx = -1f; hit.ny = 0f; }
+        }
+        if (dy < 0) {
+            float t = (boardRect.top + r - oy) / dy;
+            if (t > 0.01f && t < hit.t) { hit.t = t; hit.nx = 0f; hit.ny = 1f; }
+        }
+        if (dy > 0) {
+            float t = (boardRect.bottom - r - oy) / dy;
+            if (t > 0.01f && t < hit.t) { hit.t = t; hit.nx = 0f; hit.ny = -1f; }
+        }
+
+        if (Float.isInfinite(hit.t)) hit.t = 800f;
+        hit.x = ox + dx * hit.t;
+        hit.y = oy + dy * hit.t;
+        return hit;
+    }
+
+    private void drawBallTrajectoryWithBounces(Canvas canvas, float startX, float startY, float dirX, float dirY) {
+        float cx = startX;
+        float cy = startY;
+        float cdx = dirX;
+        float cdy = dirY;
+
+        for (int i = 0; i <= maxBounces; i++) {
+            WallHit wh = raycastBoard(cx, cy, cdx, cdy, ballRadius);
+            canvas.drawLine(cx, cy, wh.x, wh.y, i == 0 ? ballPathPaint : bouncePaint);
+            canvas.drawCircle(wh.x, wh.y, 6.5f, ringPaint);
+
+            float dot = cdx * wh.nx + cdy * wh.ny;
+            cdx = cdx - 2f * dot * wh.nx;
+            cdy = cdy - 2f * dot * wh.ny;
+            cx = wh.x;
+            cy = wh.y;
+        }
     }
 
     @Override
@@ -189,49 +239,36 @@ public class RulerOverlayView extends View {
 
         canvas.drawRect(boardRect, boardPaint);
 
-        float pocketR = discRadius * 1.35f;
+        float pocketR = ballRadius * 1.35f;
         for (PointF p : pockets) {
             canvas.drawCircle(p.x, p.y, pocketR, pocketPaint);
         }
 
+        // رسم المضرب
         canvas.drawCircle(strikerPos.x, strikerPos.y, strikerRadius, strikerPaint);
 
-        if (ballPos != null) {
-            canvas.drawCircle(ballPos.x, ballPos.y, discRadius, ballPaint);
-        }
+        // رسم خط المؤشر من المضرب
+        float dx = (float) Math.cos(aimAngleRad);
+        float dy = (float) Math.sin(aimAngleRad);
+        WallHit strikerHit = raycastBoard(strikerPos.x, strikerPos.y, dx, dy, strikerRadius);
+        canvas.drawLine(strikerPos.x, strikerPos.y, strikerHit.x, strikerHit.y, aimLinePaint);
+        canvas.drawCircle(strikerHit.x, strikerHit.y, 7f, ringPaint);
 
-        if (ballPos != null && targetPocket != null) {
-            float vx = targetPocket.x - ballPos.x;
-            float vy = targetPocket.y - ballPos.y;
-            float dist = (float) Math.hypot(vx, vy);
+        // إذا وجهت المؤشر باتجاه كرة (نقطة تماس على مسار المؤشر)، نرسم مسار الكرة وارتداداتها
+        // نحسب نقطة التماس على امتداد المؤشر ونعرض مسار الكرة الناتج عند أي نقطة توجيه
+        float contactX = strikerHit.x;
+        float contactY = strikerHit.y;
+        canvas.drawCircle(contactX, contactY, 7f, contactPaint);
 
-            if (dist > 1f) {
-                float dirX = vx / dist;
-                float dirY = vy / dist;
-
-                // نقطة التماس على حافة الكرة
-                float contactX = ballPos.x - dirX * discRadius;
-                float contactY = ballPos.y - dirY * discRadius;
-
-                // مركز المضرب عند لحظة التماس
-                float strikeTargetX = contactX - dirX * strikerRadius;
-                float strikeTargetY = contactY - dirY * strikerRadius;
-
-                canvas.drawLine(strikerPos.x, strikerPos.y, strikeTargetX, strikeTargetY, toBallPaint);
-                canvas.drawCircle(contactX, contactY, 7f, contactPaint);
-                canvas.drawLine(ballPos.x, ballPos.y, targetPocket.x, targetPocket.y, pathPaint);
-            }
-        } else if (ballPos != null) {
-            canvas.drawLine(strikerPos.x, strikerPos.y, ballPos.x, ballPos.y, toBallPaint);
-        }
+        // اتجاه حركة الكرة المندفعة من نقطة التماس نحو الجدران
+        float ballDirX = dx;
+        float ballDirY = dy;
+        drawBallTrajectoryWithBounces(canvas, contactX, contactY, ballDirX, ballDirY);
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!touchEnabled) return false;
-        if (event.getAction() != MotionEvent.ACTION_DOWN && event.getAction() != MotionEvent.ACTION_MOVE) {
-            return false;
-        }
 
         float x = event.getX();
         float y = event.getY();
@@ -259,36 +296,28 @@ public class RulerOverlayView extends View {
             return true;
         }
 
-        // تسلسل سريع: مضرب -> كرة -> جيب
-        if (pickStage == 0) {
-            strikerPos.set(x, y);
-            if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                pickStage = 1;
-            }
-            invalidate();
-            return true;
-        } else if (pickStage == 1 && event.getAction() == MotionEvent.ACTION_DOWN) {
-            ballPos = new PointF(x, y);
-            pickStage = 2;
-            invalidate();
-            return true;
-        } else if (pickStage == 2 && event.getAction() == MotionEvent.ACTION_DOWN) {
-            if (!pockets.isEmpty()) {
-                PointF best = pockets.get(0);
-                float minD = Float.MAX_VALUE;
-                for (PointF p : pockets) {
-                    float d = (float) Math.hypot(p.x - x, p.y - y);
-                    if (d < minD) {
-                        minD = d;
-                        best = p;
-                    }
-                }
-                targetPocket = best;
+        // وضع المضرب والمؤشر:
+        // ضغطة قريبة من المضرب تحرك المضرب، وضغطة/سحب في أي مكان توجه زاوية المؤشر
+        if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            if (Math.hypot(x - strikerPos.x, y - strikerPos.y) <= strikerRadius * 2.2f) {
+                draggingStriker = true;
+                strikerPos.set(x, y);
             } else {
-                targetPocket = new PointF(x, y);
+                draggingStriker = false;
+                aimAngleRad = (float) Math.atan2(y - strikerPos.y, x - strikerPos.x);
             }
-            pickStage = 0;
             invalidate();
+            return true;
+        } else if (event.getAction() == MotionEvent.ACTION_MOVE) {
+            if (draggingStriker) {
+                strikerPos.set(x, y);
+            } else {
+                aimAngleRad = (float) Math.atan2(y - strikerPos.y, x - strikerPos.x);
+            }
+            invalidate();
+            return true;
+        } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+            draggingStriker = false;
             return true;
         }
 
