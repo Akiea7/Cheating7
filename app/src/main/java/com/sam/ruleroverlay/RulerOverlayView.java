@@ -6,19 +6,32 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 
 public class RulerOverlayView extends View {
 
-    private Paint boardPaint, linePaint, bouncePaint, ringPaint, contactPaint;
+    public static class TargetDisc {
+        public final float x, y, r;
+        public TargetDisc(float x, float y, float r) {
+            this.x = x;
+            this.y = y;
+            this.r = r;
+        }
+    }
+
+    private Paint boardPaint, lockedBoardPaint, linePaint, bouncePaint, ringPaint, contactPaint, strikerPaint;
     private RectF boardRect = new RectF();
-    private List<ScreenVisionAnalyzer.Disc> discs = Collections.emptyList();
+    private final List<TargetDisc> discs = new ArrayList<>();
+
     private float strikerX = 0f, strikerY = 0f, strikerRadius = 24f;
     private float aimDx = 0f, aimDy = -1f;
-    private boolean hasVision = false;
     private int maxBounces = 2;
+    private boolean boardLocked = false;
+    private boolean adjustMode = false; // مفعل فقط عند ضبط المضرب أو حدود الرقعة
+    private String activeDrag = null;
 
     public RulerOverlayView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -27,56 +40,112 @@ public class RulerOverlayView extends View {
 
     private void initPaints() {
         boardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        boardPaint.setColor(Color.parseColor("#66FFC107"));
+        boardPaint.setColor(Color.parseColor("#99FFC107"));
         boardPaint.setStyle(Paint.Style.STROKE);
-        boardPaint.setStrokeWidth(3f);
+        boardPaint.setStrokeWidth(3.5f);
+
+        lockedBoardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        lockedBoardPaint.setColor(Color.parseColor("#4D00E676"));
+        lockedBoardPaint.setStyle(Paint.Style.STROKE);
+        lockedBoardPaint.setStrokeWidth(2.5f);
 
         linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        linePaint.setColor(Color.parseColor("#E6FFFFFF"));
+        linePaint.setColor(Color.parseColor("#F2FFFFFF"));
         linePaint.setStyle(Paint.Style.STROKE);
         linePaint.setStrokeWidth(3.5f);
 
         bouncePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bouncePaint.setColor(Color.parseColor("#E6FFEA00"));
+        bouncePaint.setColor(Color.parseColor("#F2FFEA00"));
         bouncePaint.setStyle(Paint.Style.STROKE);
         bouncePaint.setStrokeWidth(3f);
 
         ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ringPaint.setColor(Color.parseColor("#E6FFFFFF"));
+        ringPaint.setColor(Color.parseColor("#F2FFFFFF"));
         ringPaint.setStyle(Paint.Style.STROKE);
         ringPaint.setStrokeWidth(3f);
 
-        // لون مميز لنقطة التماس (Contact Point) على حافة القرص الهدف
         contactPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         contactPaint.setColor(Color.parseColor("#FF00E5FF"));
         contactPaint.setStyle(Paint.Style.FILL);
+
+        strikerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        strikerPaint.setColor(Color.parseColor("#CC00E676"));
+        strikerPaint.setStyle(Paint.Style.STROKE);
+        strikerPaint.setStrokeWidth(3.5f);
     }
 
-    public void updateVision(ScreenVisionAnalyzer.VisionResult result) {
-        if (result == null) return;
-        this.boardRect = result.boardRect;
-        this.discs = result.discs;
-        this.strikerX = result.strikerX;
-        this.strikerY = result.strikerY;
-        this.aimDx = result.aimDirX;
-        this.aimDy = result.aimDirY;
-        this.strikerRadius = Math.max(16f, boardRect.width() * 0.035f);
-        this.hasVision = true;
-        postInvalidate();
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w > 0 && h > 0 && boardRect.isEmpty()) {
+            resetBoardAndStriker();
+        }
+    }
+
+    public void resetBoardAndStriker() {
+        if (boardLocked) return;
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return;
+
+        float size = Math.min(w - 56f, h * 0.50f);
+        float l = (w - size) / 2f;
+        float t = (h - size) / 2f;
+        boardRect = new RectF(l, t, l + size, t + size);
+
+        strikerRadius = Math.max(18f, size * 0.036f);
+        strikerX = boardRect.centerX();
+        strikerY = boardRect.bottom - size * 0.16f;
+        aimDx = 0f;
+        aimDy = -1f;
+        invalidate();
+    }
+
+    public void setBoardLocked(boolean locked) {
+        this.boardLocked = locked;
+        invalidate();
+    }
+
+    public boolean isBoardLocked() {
+        return boardLocked;
+    }
+
+    public void setAdjustMode(boolean adjust) {
+        this.adjustMode = adjust;
+        invalidate();
+    }
+
+    public boolean isAdjustMode() {
+        return adjustMode;
     }
 
     public void cycleBounces() {
         maxBounces = (maxBounces % 4) + 1;
-        postInvalidate();
+        invalidate();
     }
 
     public int getMaxBounces() {
         return maxBounces;
     }
 
+    public void setAimVector(float dx, float dy) {
+        float len = (float) Math.hypot(dx, dy);
+        if (len > 2f) {
+            this.aimDx = dx / len;
+            this.aimDy = dy / len;
+            postInvalidate();
+        }
+    }
+
+    public void setSampleDiscs(List<TargetDisc> newDiscs) {
+        discs.clear();
+        if (newDiscs != null) discs.addAll(newDiscs);
+        postInvalidate();
+    }
+
     private static class Hit {
         float x, y, t, nx, ny;
-        ScreenVisionAnalyzer.Disc hitDisc;
+        TargetDisc hitDisc;
     }
 
     private Hit getWallHit(float ox, float oy, float dx, float dy, float r) {
@@ -108,7 +177,7 @@ public class RulerOverlayView extends View {
 
     private Hit getDiscHit(float ox, float oy, float dx, float dy, float r) {
         Hit best = null;
-        for (ScreenVisionAnalyzer.Disc d : discs) {
+        for (TargetDisc d : discs) {
             float combR = r + d.r;
             float fx = ox - d.x;
             float fy = oy - d.y;
@@ -147,9 +216,17 @@ public class RulerOverlayView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (!hasVision) return;
+        if (boardRect.isEmpty()) return;
 
-        canvas.drawRect(boardRect, boardPaint);
+        canvas.drawRect(boardRect, boardLocked ? lockedBoardPaint : boardPaint);
+
+        if (adjustMode) {
+            canvas.drawCircle(strikerX, strikerY, strikerRadius, strikerPaint);
+            if (!boardLocked) {
+                canvas.drawCircle(boardRect.left, boardRect.top, 14f, boardPaint);
+                canvas.drawCircle(boardRect.right, boardRect.bottom, 14f, boardPaint);
+            }
+        }
 
         float len = (float) Math.hypot(aimDx, aimDy);
         if (len > 0.01f) {
@@ -170,7 +247,7 @@ public class RulerOverlayView extends View {
                     float dirX = cDx / cLen;
                     float dirY = cDy / cLen;
 
-                    // حساب نقطة التماس على محيط القرص الهدف ورسمها
+                    // نقطة التماس على محيط القرص الهدف
                     float contactX = discHit.hitDisc.x - dirX * discHit.hitDisc.r;
                     float contactY = discHit.hitDisc.y - dirY * discHit.hitDisc.r;
                     canvas.drawCircle(contactX, contactY, 6.5f, contactPaint);
@@ -181,5 +258,48 @@ public class RulerOverlayView extends View {
                 drawWallBounces(canvas, strikerX, strikerY, dx, dy, strikerRadius);
             }
         }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!adjustMode) return false;
+        float x = event.getX();
+        float y = event.getY();
+
+        switch (event.getAction()) {
+            case MotionEvent.ACTION_DOWN:
+                if (Math.hypot(x - strikerX, y - strikerY) <= 50f) {
+                    activeDrag = "striker";
+                    return true;
+                } else if (!boardLocked && Math.hypot(x - boardRect.left, y - boardRect.top) <= 45f) {
+                    activeDrag = "topLeft";
+                    return true;
+                } else if (!boardLocked && Math.hypot(x - boardRect.right, y - boardRect.bottom) <= 45f) {
+                    activeDrag = "bottomRight";
+                    return true;
+                }
+                return false;
+
+            case MotionEvent.ACTION_MOVE:
+                if (activeDrag == null) return false;
+                if ("striker".equals(activeDrag)) {
+                    strikerX = x;
+                    strikerY = y;
+                } else if ("topLeft".equals(activeDrag)) {
+                    boardRect.left = Math.min(x, boardRect.right - 140f);
+                    boardRect.top = Math.min(y, boardRect.bottom - 140f);
+                } else if ("bottomRight".equals(activeDrag)) {
+                    boardRect.right = Math.max(x, boardRect.left + 140f);
+                    boardRect.bottom = Math.max(y, boardRect.top + 140f);
+                }
+                invalidate();
+                return true;
+
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                activeDrag = null;
+                return true;
+        }
+        return false;
     }
 }
