@@ -140,18 +140,18 @@ public class FloatingRulerService extends Service {
                     case MotionEvent.ACTION_CANCEL:
                         handler.removeCallbacks(longPressRunnable);
                         if (!longPressTriggered && click) {
-                            if (rulerView.getTouchMode() != RulerOverlayView.TouchMode.PICK_STRIKER_BALL_POCKET) {
+                            if (rulerView.getTouchMode() != RulerOverlayView.TouchMode.AIM_AND_STRIKER) {
                                 rulerView.saveBoardConfig();
                                 rulerView.savePocketsConfig();
-                                rulerView.setTouchMode(RulerOverlayView.TouchMode.PICK_STRIKER_BALL_POCKET);
+                                rulerView.setTouchMode(RulerOverlayView.TouchMode.AIM_AND_STRIKER);
                                 setOverlayTouchable(false);
-                                Toast.makeText(FloatingRulerService.this, "تم الحفظ والعودة للعب", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(FloatingRulerService.this, "تم الحفظ — المؤشر ظاهر", Toast.LENGTH_SHORT).show();
                             } else if (!rulerView.isTouchEnabled()) {
                                 setOverlayTouchable(true);
-                                Toast.makeText(FloatingRulerService.this, "حدد المضرب ثم الكرة ثم الجيب", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(FloatingRulerService.this, "حدد المضرب ووجه المؤشر", Toast.LENGTH_SHORT).show();
                             } else {
                                 setOverlayTouchable(false);
-                                Toast.makeText(FloatingRulerService.this, "تم تمرير اللمس للعبة", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(FloatingRulerService.this, "تم التحويل للعب — المؤشر ظاهر", Toast.LENGTH_SHORT).show();
                             }
                         }
                         return true;
