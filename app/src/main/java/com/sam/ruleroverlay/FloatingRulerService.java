@@ -4,7 +4,9 @@ import android.app.Service;
 import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -18,6 +20,14 @@ public class FloatingRulerService extends Service {
     private RulerOverlayView rulerView;
     private WindowManager.LayoutParams overlayParams;
     private View bubbleView;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean longPressTriggered = false;
+
+    private final Runnable longPressRunnable = () -> {
+        longPressTriggered = true;
+        cycleCalibrationMode();
+    };
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -66,6 +76,19 @@ public class FloatingRulerService extends Service {
         }
     }
 
+    private void cycleCalibrationMode() {
+        setOverlayTouchable(true);
+        RulerOverlayView.TouchMode mode = rulerView.getTouchMode();
+        if (mode != RulerOverlayView.TouchMode.CALIBRATE_BOARD) {
+            rulerView.setTouchMode(RulerOverlayView.TouchMode.CALIBRATE_BOARD);
+            Toast.makeText(this, "معايرة الإطار: اضغط أعلى يسار ثم أسفل يمين", Toast.LENGTH_SHORT).show();
+        } else {
+            rulerView.saveBoardConfig();
+            rulerView.setTouchMode(RulerOverlayView.TouchMode.CALIBRATE_POCKETS);
+            Toast.makeText(this, "معايرة الجيوب: اضغط على كل جيب للحفظ", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void setupQuickBubble() {
         int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -97,18 +120,39 @@ public class FloatingRulerService extends Service {
                         tx = event.getRawX();
                         ty = event.getRawY();
                         click = true;
+                        longPressTriggered = false;
+                        handler.postDelayed(longPressRunnable, 650);
                         return true;
+
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int) (event.getRawX() - tx);
                         int dy = (int) (event.getRawY() - ty);
-                        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) click = false;
+                        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                            click = false;
+                            handler.removeCallbacks(longPressRunnable);
+                        }
                         params.x = ix - dx;
                         params.y = iy + dy;
                         windowManager.updateViewLayout(v, params);
                         return true;
+
                     case MotionEvent.ACTION_UP:
-                        if (click) {
-                            cycleMode();
+                    case MotionEvent.ACTION_CANCEL:
+                        handler.removeCallbacks(longPressRunnable);
+                        if (!longPressTriggered && click) {
+                            if (rulerView.getTouchMode() != RulerOverlayView.TouchMode.PICK_STRIKER_BALL_POCKET) {
+                                rulerView.saveBoardConfig();
+                                rulerView.savePocketsConfig();
+                                rulerView.setTouchMode(RulerOverlayView.TouchMode.PICK_STRIKER_BALL_POCKET);
+                                setOverlayTouchable(false);
+                                Toast.makeText(FloatingRulerService.this, "تم الحفظ والعودة للعب", Toast.LENGTH_SHORT).show();
+                            } else if (!rulerView.isTouchEnabled()) {
+                                setOverlayTouchable(true);
+                                Toast.makeText(FloatingRulerService.this, "حدد المضرب ثم الكرة ثم الجيب", Toast.LENGTH_SHORT).show();
+                            } else {
+                                setOverlayTouchable(false);
+                                Toast.makeText(FloatingRulerService.this, "تم تمرير اللمس للعبة", Toast.LENGTH_SHORT).show();
+                            }
                         }
                         return true;
                 }
@@ -119,43 +163,10 @@ public class FloatingRulerService extends Service {
         windowManager.addView(bubbleView, params);
     }
 
-    private void cycleMode() {
-        if (!rulerView.isTouchEnabled()) {
-            setOverlayTouchable(true);
-            rulerView.setCurrentStep(RulerOverlayView.TouchStep.SET_STRIKER);
-            Toast.makeText(this, "اللمس مفعل: حدد المضرب", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        switch (rulerView.getCurrentStep()) {
-            case SET_STRIKER:
-                rulerView.setCurrentStep(RulerOverlayView.TouchStep.SET_BALL);
-                Toast.makeText(this, "حدد الكرة المطلوب ضربها", Toast.LENGTH_SHORT).show();
-                break;
-            case SET_BALL:
-                rulerView.setCurrentStep(RulerOverlayView.TouchStep.SET_POCKET);
-                Toast.makeText(this, "حدد الجيب المطلوب", Toast.LENGTH_SHORT).show();
-                break;
-            case SET_POCKET:
-                setOverlayTouchable(false);
-                Toast.makeText(this, "تم تمرير اللمس للعبة", Toast.LENGTH_SHORT).show();
-                break;
-            case SET_BOARD_CORNERS:
-                rulerView.saveBoardConfig();
-                rulerView.setCurrentStep(RulerOverlayView.TouchStep.SAVE_POCKETS);
-                Toast.makeText(this, "تم حفظ اللوحة — اضغط لتحديد الجيوب", Toast.LENGTH_SHORT).show();
-                break;
-            case SAVE_POCKETS:
-                rulerView.savePocketsConfig();
-                rulerView.setCurrentStep(RulerOverlayView.TouchStep.SET_STRIKER);
-                Toast.makeText(this, "تم حفظ الجيوب — حدد المضرب", Toast.LENGTH_SHORT).show();
-                break;
-        }
-    }
-
     @Override
     public void onDestroy() {
         super.onDestroy();
+        handler.removeCallbacks(longPressRunnable);
         if (rulerView != null) windowManager.removeView(rulerView);
         if (bubbleView != null) windowManager.removeView(bubbleView);
     }
