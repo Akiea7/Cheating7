@@ -70,7 +70,8 @@ public class RulerOverlayView extends View {
     private float dirY = 0f;
     private float cutDeg = 0f;
     private int lastDeg = -1;
-    private String degText = "";
+    private int lastContactInt = -1;
+    private String infoText = "";
 
     private final float[] bankPts = new float[8];
     private final float[] bankLen = new float[4];
@@ -79,6 +80,7 @@ public class RulerOverlayView extends View {
     public RulerOverlayView(Context context, AttributeSet attrs) {
         super(context, attrs);
         initPaints();
+        loadContactOffset();
     }
 
     private void initPaints() {
@@ -106,6 +108,27 @@ public class RulerOverlayView extends View {
         textPaint.setColor(Color.WHITE);
         textPaint.setTextSize(14f * dp);
         textPaint.setShadowLayer(3f * dp, 0f, 0f, Color.BLACK);
+    }
+
+    private void loadContactOffset() {
+        contactOffset = prefs.getFloat("contact_offset", 0f);
+    }
+
+    public void saveContactOffset() {
+        prefs.edit().putFloat("contact_offset", contactOffset).apply();
+    }
+
+    public void adjustContactOffset(float deltaPx) {
+        float current = contact();
+        contactOffset = Math.max(8f * dp, current + deltaPx);
+        saveContactOffset();
+        invalidate();
+    }
+
+    public void resetContactOffset() {
+        contactOffset = 0f;
+        saveContactOffset();
+        invalidate();
     }
 
     public void setTouchEnabled(boolean enabled) {
@@ -324,12 +347,14 @@ public class RulerOverlayView extends View {
         canvas.drawCircle(target.x, target.y, pr, pointPaint);
 
         int deg = (int) cutDeg;
-        if (deg != lastDeg) {
+        int cVal = Math.round(contact());
+        if (deg != lastDeg || cVal != lastContactInt) {
             lastDeg = deg;
-            degText = deg + "°";
+            lastContactInt = cVal;
+            infoText = deg + "° | C:" + cVal;
         }
         textPaint.setColor(col);
-        canvas.drawText(degText, ghost.x + sr + 4f * dp, ghost.y - sr, textPaint);
+        canvas.drawText(infoText, ghost.x + sr + 4f * dp, ghost.y - sr, textPaint);
     }
 
     private void drawBankShots(Canvas canvas) {
@@ -469,7 +494,7 @@ public class RulerOverlayView extends View {
             }
 
             case MotionEvent.ACTION_POINTER_UP: {
-                if (event.getPointerId(event.getActionIndex()) == activePointerId) endDrag();
+                if (event.getPointerId(event.actionIndex) == activePointerId) endDrag();
                 return true;
             }
 
