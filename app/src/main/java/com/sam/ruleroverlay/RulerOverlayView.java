@@ -494,7 +494,7 @@ public class RulerOverlayView extends View {
             }
 
             case MotionEvent.ACTION_POINTER_UP: {
-                if (event.getPointerId(event.actionIndex) == activePointerId) endDrag();
+                if (event.getPointerId(event.getActionIndex()) == activePointerId) endDrag();
                 return true;
             }
 
