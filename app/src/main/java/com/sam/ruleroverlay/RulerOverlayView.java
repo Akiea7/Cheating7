@@ -44,6 +44,7 @@ public class RulerOverlayView extends View {
     public boolean showGuideLines = true;
     public boolean showBankShot = true;
     public boolean showBoardFrame = true;
+    public boolean autoDrawOnDrag = true;
     public float handleRadius = 10f * dp;
     public float contactOffset = 0f;
 
@@ -54,7 +55,8 @@ public class RulerOverlayView extends View {
     private int activePointerId = -1;
     private float grabDx = 0f;
     private float grabDy = 0f;
-    private final float touchRadius = 26f * dp;
+    private final float touchRadius = 32f * dp;
+    private final float strikerSnapRadius = 48f * dp;
 
     private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -94,7 +96,7 @@ public class RulerOverlayView extends View {
         linePaint.setPathEffect(new DashPathEffect(new float[]{8f * dp, 6f * dp}, 0f));
 
         aimPaint.setColor(Color.GREEN);
-        aimPaint.setStrokeWidth(2.2f * dp);
+        aimPaint.setStrokeWidth(2.4f * dp);
         aimPaint.setStyle(Paint.Style.STROKE);
 
         reflectionPaint.setColor(Color.YELLOW);
@@ -463,21 +465,33 @@ public class RulerOverlayView extends View {
 
         switch (action) {
             case MotionEvent.ACTION_DOWN: {
+                float ex = event.getX();
+                float ey = event.getY();
                 PointF[] handles = (touchMode == TouchMode.CALIBRATE) ? calHandles : aimHandles;
                 PointF best = null;
                 float bestDist = touchRadius;
                 for (PointF p : handles) {
-                    float d = (float) Math.hypot(event.getX() - p.x, event.getY() - p.y);
+                    float d = (float) Math.hypot(ex - p.x, ey - p.y);
                     if (d <= bestDist) {
                         bestDist = d;
                         best = p;
                     }
                 }
+
+                // التقاط سريع للمضرب تلقائياً عند السحب القريب منه في وضع التصويب
+                if (best == null && autoDrawOnDrag && touchMode == TouchMode.AIM) {
+                    float dStriker = (float) Math.hypot(ex - striker.x, ey - striker.y);
+                    if (dStriker <= strikerSnapRadius) {
+                        best = striker;
+                    }
+                }
+
                 active = best;
                 if (best == null) return false;
                 activePointerId = event.getPointerId(0);
-                grabDx = best.x - event.getX();
-                grabDy = best.y - event.getY();
+                grabDx = best.x - ex;
+                grabDy = best.y - ey;
+                invalidate();
                 return true;
             }
 
@@ -512,5 +526,6 @@ public class RulerOverlayView extends View {
         if (active != null && touchMode == TouchMode.CALIBRATE) saveBoard();
         active = null;
         activePointerId = -1;
+        invalidate();
     }
 }
