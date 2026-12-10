@@ -45,6 +45,7 @@ public class RulerOverlayView extends View {
     public boolean showBankShot = true;
     public boolean showBoardFrame = true;
     public boolean autoDrawOnDrag = true;
+    public boolean quickTapAim = true;
     public float handleRadius = 10f * dp;
     public float contactOffset = 0f;
 
@@ -57,6 +58,7 @@ public class RulerOverlayView extends View {
     private float grabDy = 0f;
     private final float touchRadius = 32f * dp;
     private final float strikerSnapRadius = 48f * dp;
+    private final float pocketSnapRadius = 36f * dp;
 
     private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -205,7 +207,11 @@ public class RulerOverlayView extends View {
             float bw = board.width();
             striker.set(board.centerX(), board.bottom - bw * 0.11f);
             target.set(board.centerX(), board.centerY());
-            pocket.set(board.left + bw * 0.05f, board.top + bw * 0.05f);
+            if (!pockets.isEmpty()) {
+                pocket.set(pockets.get(0));
+            } else {
+                pocket.set(board.left + bw * 0.05f, board.top + bw * 0.05f);
+            }
             pointsReady = true;
         }
     }
@@ -248,6 +254,22 @@ public class RulerOverlayView extends View {
 
     private float clampVal(float v, float minV, float maxV) {
         return Math.max(minV, Math.min(maxV, v));
+    }
+
+    private void selectNearestPocketToTarget() {
+        if (pockets.isEmpty()) return;
+        PointF bestP = null;
+        float bestDist = Float.MAX_VALUE;
+        for (PointF p : pockets) {
+            float d = (float) Math.hypot(p.x - target.x, p.y - target.y);
+            if (d < bestDist) {
+                bestDist = d;
+                bestP = p;
+            }
+        }
+        if (bestP != null) {
+            pocket.set(bestP.x, bestP.y);
+        }
     }
 
     private void computeShot() {
@@ -478,11 +500,30 @@ public class RulerOverlayView extends View {
                     }
                 }
 
-                // التقاط سريع للمضرب تلقائياً عند السحب القريب منه في وضع التصويب
-                if (best == null && autoDrawOnDrag && touchMode == TouchMode.AIM) {
+                if (best == null && touchMode == TouchMode.AIM) {
+                    // 1. التقاط سريع للمضرب إذا لمست قريباً منه
                     float dStriker = (float) Math.hypot(ex - striker.x, ey - striker.y);
-                    if (dStriker <= strikerSnapRadius) {
+                    if (autoDrawOnDrag && dStriker <= strikerSnapRadius) {
                         best = striker;
+                    }
+
+                    // 2. التقاط سريع لأي جيب محفوظ إذا لمست قريباً منه
+                    if (best == null && !pockets.isEmpty()) {
+                        for (PointF savedP : pockets) {
+                            float dpDist = (float) Math.hypot(ex - savedP.x, ey - savedP.y);
+                            if (dpDist <= pocketSnapRadius) {
+                                pocket.set(savedP.x, savedP.y);
+                                best = pocket;
+                                break;
+                            }
+                        }
+                    }
+
+                    // 3. لمسة سريعة على القطعة الهدف داخل البورد مع توجيه لأقرب جيب محفوظ
+                    if (best == null && quickTapAim && board.contains(ex, ey)) {
+                        target.set(ex, ey);
+                        selectNearestPocketToTarget();
+                        best = target;
                     }
                 }
 
@@ -503,6 +544,9 @@ public class RulerOverlayView extends View {
                 p.x = clampVal(event.getX(idx) + grabDx, 0f, getWidth());
                 p.y = clampVal(event.getY(idx) + grabDy, 0f, getHeight());
                 if (touchMode == TouchMode.CALIBRATE) syncBoard();
+                if (touchMode == TouchMode.AIM && p == target) {
+                    selectNearestPocketToTarget();
+                }
                 invalidate();
                 return true;
             }
