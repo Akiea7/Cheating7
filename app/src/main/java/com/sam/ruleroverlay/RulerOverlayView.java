@@ -5,9 +5,12 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PointF;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -46,6 +49,11 @@ public class RulerOverlayView extends View {
     public boolean showBoardFrame = true;
     public boolean autoDrawOnDrag = true;
     public boolean quickTapAim = true;
+    public boolean showDragRay = true;
+    public boolean showPowerBar = true;
+
+    public int maxBounces = 3;
+    public float maxPowerDistance = 420f * dp;
     public float handleRadius = 10f * dp;
     public float contactOffset = 0f;
 
@@ -60,12 +68,24 @@ public class RulerOverlayView extends View {
     private final float strikerSnapRadius = 48f * dp;
     private final float pocketSnapRadius = 36f * dp;
 
+    // بيانات السحب وحساب القوة والارتدادات المتعددة
+    private boolean isDraggingStriker = false;
+    private float dragOriginX = 0f;
+    private float dragOriginY = 0f;
+    private float dragCurrentX = 0f;
+    private float dragCurrentY = 0f;
+    private float dragPowerRatio = 0f;
+    private final List<PointF> multiBouncePts = new ArrayList<>();
+
     private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint aimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint reflectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pocketPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pointPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint barBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint barFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final PointF ghost = new PointF();
@@ -85,6 +105,7 @@ public class RulerOverlayView extends View {
         super(context, attrs);
         initPaints();
         loadContactOffset();
+        maxBounces = prefs.getInt("max_bounces", 3);
     }
 
     private void initPaints() {
@@ -102,16 +123,46 @@ public class RulerOverlayView extends View {
         aimPaint.setStyle(Paint.Style.STROKE);
 
         reflectionPaint.setColor(Color.YELLOW);
-        reflectionPaint.setStrokeWidth(2f * dp);
+        reflectionPaint.setStrokeWidth(2.2f * dp);
         reflectionPaint.setStyle(Paint.Style.STROKE);
+        reflectionPaint.setStrokeCap(Paint.Cap.ROUND);
 
         pocketPaint.setColor(Color.argb(190, 255, 165, 0));
         pocketPaint.setStrokeWidth(2f * dp);
         pocketPaint.setStyle(Paint.Style.STROKE);
 
+        barBgPaint.setColor(Color.argb(150, 0, 0, 0));
+        barBgPaint.setStyle(Paint.Style.FILL);
+
+        barFillPaint.setStyle(Paint.Style.FILL);
+
         textPaint.setColor(Color.WHITE);
         textPaint.setTextSize(14f * dp);
         textPaint.setShadowLayer(3f * dp, 0f, 0f, Color.BLACK);
+    }
+
+    public int getMaxBounces() {
+        return maxBounces;
+    }
+
+    public void setMaxBounces(int bounces) {
+        this.maxBounces = Math.max(1, Math.min(6, bounces));
+        prefs.edit().putInt("max_bounces", this.maxBounces).apply();
+        if (isDraggingStriker) {
+            computeMultiBounceFromDrag();
+        }
+        invalidate();
+    }
+
+    public void changeBounces(int delta) {
+        setMaxBounces(this.maxBounces + delta);
+    }
+
+    public void clearDragState() {
+        isDraggingStriker = false;
+        dragPowerRatio = 0f;
+        multiBouncePts.clear();
+        invalidate();
     }
 
     private void loadContactOffset() {
@@ -140,6 +191,8 @@ public class RulerOverlayView extends View {
         if (!enabled) {
             active = null;
             activePointerId = -1;
+            isDraggingStriker = false;
+            multiBouncePts.clear();
         }
         invalidate();
     }
@@ -152,6 +205,8 @@ public class RulerOverlayView extends View {
         this.touchMode = mode;
         this.active = null;
         this.activePointerId = -1;
+        this.isDraggingStriker = false;
+        this.multiBouncePts.clear();
         if (mode == TouchMode.CALIBRATE_POCKETS) {
             pockets.clear();
         }
@@ -297,10 +352,113 @@ public class RulerOverlayView extends View {
         }
     }
 
+    private void computeMultiBounceFromDrag() {
+        multiBouncePts.clear();
+        dragPowerRatio = 0f;
+        if (!isDraggingStriker || !boardReady) return;
+
+        float dx = dragCurrentX - dragOriginX;
+        float dy = dragCurrentY - dragOriginY;
+        float dist = (float) Math.hypot(dx, dy);
+        if (dist < 4f * dp) return;
+
+        dragPowerRatio = clampVal(dist / maxPowerDistance, 0f, 1f);
+        // اتجاه السحب العكسي (سحب للخلف للتصويب للأمام مثل المضرب)
+        float aimAngle = (float) Math.atan2(-dy, -dx);
+
+        float inset = strikerR();
+        float l = board.left + inset;
+        float r = board.right - inset;
+        float t = board.top + inset;
+        float b = board.bottom - inset;
+        if (r <= l || b <= t) return;
+
+        float curX = clampVal(striker.x, l, r);
+        float curY = clampVal(striker.y, t, b);
+        float curAngle = aimAngle;
+        float remPower = Math.max(40f * dp, dragPowerRatio * board.width() * 1.8f);
+        int bounces = 0;
+
+        multiBouncePts.add(new PointF(curX, curY));
+
+        while (bounces < maxBounces && remPower > 1f) {
+            float vx = (float) Math.cos(curAngle);
+            float vy = (float) Math.sin(curAngle);
+
+            float minDist = Float.POSITIVE_INFINITY;
+            boolean hitVertical = false;
+            float hitX = curX;
+            float hitY = curY;
+
+            if (vx > 0.0001f) {
+                float dWall = (r - curX) / vx;
+                if (dWall > 0.01f && dWall < minDist) {
+                    minDist = dWall;
+                    hitVertical = true;
+                    hitX = r;
+                    hitY = curY + vy * dWall;
+                }
+            } else if (vx < -0.0001f) {
+                float dWall = (l - curX) / vx;
+                if (dWall > 0.01f && dWall < minDist) {
+                    minDist = dWall;
+                    hitVertical = true;
+                    hitX = l;
+                    hitY = curY + vy * dWall;
+                }
+            }
+
+            if (vy > 0.0001f) {
+                float dWall = (b - curY) / vy;
+                if (dWall > 0.01f && dWall < minDist) {
+                    minDist = dWall;
+                    hitVertical = false;
+                    hitX = curX + vx * dWall;
+                    hitY = b;
+                }
+            } else if (vy < -0.0001f) {
+                float dWall = (t - curY) / vy;
+                if (dWall > 0.01f && dWall < minDist) {
+                    minDist = dWall;
+                    hitVertical = false;
+                    hitX = curX + vx * dWall;
+                    hitY = t;
+                }
+            }
+
+            if (minDist == Float.POSITIVE_INFINITY || remPower < minDist) {
+                multiBouncePts.add(new PointF(curX + vx * remPower, curY + vy * remPower));
+                break;
+            }
+
+            hitX = clampVal(hitX, l, r);
+            hitY = clampVal(hitY, t, b);
+            multiBouncePts.add(new PointF(hitX, hitY));
+
+            if (hitVertical) {
+                curAngle = (float) Math.PI - curAngle;
+            } else {
+                curAngle = -curAngle;
+            }
+
+            curX = hitX;
+            curY = hitY;
+            remPower -= minDist;
+            bounces++;
+        }
+    }
+
     private int angleColor(float deg) {
         if (deg <= 60f) return Color.GREEN;
         if (deg <= 80f) return Color.rgb(255, 165, 0);
         return Color.RED;
+    }
+
+    private int progressColor(float progress) {
+        float p = clampVal(progress, 0f, 1f);
+        int red = Math.round(255f * p);
+        int green = Math.round(255f * (1f - p));
+        return Color.rgb(red, green, 40);
     }
 
     private float distToSegment(float px, float py, float ax, float ay, float bx, float by) {
@@ -336,6 +494,12 @@ public class RulerOverlayView extends View {
                 if (showGuideLines) drawGuides(canvas);
                 if (showBankShot) drawBankShots(canvas);
             }
+            if (showDragRay && isDraggingStriker && multiBouncePts.size() >= 2) {
+                drawMultiBounceRay(canvas);
+            }
+            if (showPowerBar && isDraggingStriker) {
+                drawPowerIndicator(canvas);
+            }
         }
 
         if (touchEnabled && touchMode == TouchMode.CALIBRATE) {
@@ -350,6 +514,77 @@ public class RulerOverlayView extends View {
             drawDot(canvas, target, Color.RED);
             drawDot(canvas, pocket, Color.YELLOW);
         }
+    }
+
+    private void drawMultiBounceRay(Canvas canvas) {
+        int segCount = multiBouncePts.size() - 1;
+        for (int i = 0; i < segCount; i++) {
+            PointF a = multiBouncePts.get(i);
+            PointF b = multiBouncePts.get(i + 1);
+            float ratio = (segCount == 1) ? 0f : (float) i / (float) segCount;
+            reflectionPaint.setColor(progressColor(ratio));
+            reflectionPaint.setStrokeWidth(2.6f * dp);
+            canvas.drawLine(a.x, a.y, b.x, b.y, reflectionPaint);
+        }
+
+        for (int i = 1; i < multiBouncePts.size() - 1; i++) {
+            PointF bp = multiBouncePts.get(i);
+            drawGlowPoint(canvas, bp.x, bp.y, Color.YELLOW, 5.5f * dp);
+        }
+    }
+
+    private void drawGlowPoint(Canvas canvas, float x, float y, int color, float radius) {
+        int r = Color.red(color);
+        int g = Color.green(color);
+        int b = Color.blue(color);
+        RadialGradient grad = new RadialGradient(
+                x, y, radius * 2.2f,
+                new int[]{Color.argb(230, r, g, b), Color.argb(90, r, g, b), Color.TRANSPARENT},
+                new float[]{0f, 0.55f, 1f},
+                Shader.TileMode.CLAMP
+        );
+        glowPaint.setShader(grad);
+        glowPaint.setStyle(Paint.Style.FILL);
+        canvas.drawCircle(x, y, radius * 2.2f, glowPaint);
+        glowPaint.setShader(null);
+
+        pointPaint.setStyle(Paint.Style.FILL);
+        pointPaint.setColor(color);
+        canvas.drawCircle(x, y, radius, pointPaint);
+
+        pointPaint.setStyle(Paint.Style.STROKE);
+        pointPaint.setStrokeWidth(1.5f * dp);
+        pointPaint.setColor(Color.WHITE);
+        canvas.drawCircle(x, y, radius, pointPaint);
+    }
+
+    private void drawPowerIndicator(Canvas canvas) {
+        float barW = 190f * dp;
+        float barH = 12f * dp;
+        float left = (getWidth() - barW) / 2f;
+        float top = Math.max(24f * dp, board.top - 36f * dp);
+
+        canvas.drawRoundRect(left, top, left + barW, top + barH, 6f * dp, 6f * dp, barBgPaint);
+
+        float fillW = barW * dragPowerRatio;
+        if (fillW > 1f) {
+            LinearGradient barGrad = new LinearGradient(
+                    left, top, left + barW, top,
+                    new int[]{Color.GREEN, Color.YELLOW, Color.RED},
+                    null,
+                    Shader.TileMode.CLAMP
+            );
+            barFillPaint.setShader(barGrad);
+            canvas.drawRoundRect(left, top, left + fillW, top + barH, 6f * dp, 6f * dp, barFillPaint);
+            barFillPaint.setShader(null);
+        }
+
+        framePaint.setStrokeWidth(1.3f * dp);
+        canvas.drawRoundRect(left, top, left + barW, top + barH, 6f * dp, 6f * dp, framePaint);
+
+        textPaint.setColor(Color.WHITE);
+        int pct = Math.round(dragPowerRatio * 100f);
+        canvas.drawText("القوة: " + pct + "% | ارتداد: " + maxBounces, left, top - 6f * dp, textPaint);
     }
 
     private void drawGuides(Canvas canvas) {
@@ -448,12 +683,14 @@ public class RulerOverlayView extends View {
             if (!bankOk[i]) continue;
             float bx = bankPts[2 * i];
             float by = bankPts[2 * i + 1];
+            reflectionPaint.setColor(Color.YELLOW);
+            reflectionPaint.setStrokeWidth(2f * dp);
             reflectionPaint.setAlpha(i == best ? 255 : 80);
             canvas.drawLine(sx, sy, bx, by, reflectionPaint);
             canvas.drawLine(bx, by, gx, gy, reflectionPaint);
         }
         reflectionPaint.setAlpha(255);
-        canvas.drawCircle(bankPts[2 * best], bankPts[2 * best + 1], 4f * dp, reflectionPaint);
+        drawGlowPoint(canvas, bankPts[2 * best], bankPts[2 * best + 1], Color.YELLOW, 4f * dp);
     }
 
     private void drawHandle(Canvas canvas, PointF p, int color) {
@@ -501,13 +738,11 @@ public class RulerOverlayView extends View {
                 }
 
                 if (best == null && touchMode == TouchMode.AIM) {
-                    // 1. التقاط سريع للمضرب إذا لمست قريباً منه
                     float dStriker = (float) Math.hypot(ex - striker.x, ey - striker.y);
                     if (autoDrawOnDrag && dStriker <= strikerSnapRadius) {
                         best = striker;
                     }
 
-                    // 2. التقاط سريع لأي جيب محفوظ إذا لمست قريباً منه
                     if (best == null && !pockets.isEmpty()) {
                         for (PointF savedP : pockets) {
                             float dpDist = (float) Math.hypot(ex - savedP.x, ey - savedP.y);
@@ -519,7 +754,6 @@ public class RulerOverlayView extends View {
                         }
                     }
 
-                    // 3. لمسة سريعة على القطعة الهدف داخل البورد مع توجيه لأقرب جيب محفوظ
                     if (best == null && quickTapAim && board.contains(ex, ey)) {
                         target.set(ex, ey);
                         selectNearestPocketToTarget();
@@ -532,6 +766,16 @@ public class RulerOverlayView extends View {
                 activePointerId = event.getPointerId(0);
                 grabDx = best.x - ex;
                 grabDy = best.y - ey;
+
+                if (touchMode == TouchMode.AIM && best == striker) {
+                    isDraggingStriker = true;
+                    dragOriginX = ex;
+                    dragOriginY = ey;
+                    dragCurrentX = ex;
+                    dragCurrentY = ey;
+                    computeMultiBounceFromDrag();
+                }
+
                 invalidate();
                 return true;
             }
@@ -541,11 +785,18 @@ public class RulerOverlayView extends View {
                 if (p == null) return false;
                 int idx = event.findPointerIndex(activePointerId);
                 if (idx < 0) return false;
-                p.x = clampVal(event.getX(idx) + grabDx, 0f, getWidth());
-                p.y = clampVal(event.getY(idx) + grabDy, 0f, getHeight());
+                float tx = event.getX(idx);
+                float ty = event.getY(idx);
+                p.x = clampVal(tx + grabDx, 0f, getWidth());
+                p.y = clampVal(ty + grabDy, 0f, getHeight());
                 if (touchMode == TouchMode.CALIBRATE) syncBoard();
                 if (touchMode == TouchMode.AIM && p == target) {
                     selectNearestPocketToTarget();
+                }
+                if (touchMode == TouchMode.AIM && p == striker && isDraggingStriker) {
+                    dragCurrentX = tx;
+                    dragCurrentY = ty;
+                    computeMultiBounceFromDrag();
                 }
                 invalidate();
                 return true;
@@ -570,6 +821,9 @@ public class RulerOverlayView extends View {
         if (active != null && touchMode == TouchMode.CALIBRATE) saveBoard();
         active = null;
         activePointerId = -1;
+        isDraggingStriker = false;
+        dragPowerRatio = 0f;
+        multiBouncePts.clear();
         invalidate();
     }
 }
